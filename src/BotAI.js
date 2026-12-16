@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { PHASES, TRAIT_TYPES } from './Config.js';
+import { CABIN_POLES } from './PhysicsAndSkills.js';
+
+// 9 Candidate Steering Angles (rad): Straight, Left/Right 26 deg, Left/Right 52 deg, Left/Right 78 deg, Wide Sidestep 104 deg!
+const STEER_ANGLES = [0, 0.46, -0.46, 0.91, -0.91, 1.36, -1.36, 1.81, -1.81];
 
 export class BotAI {
   constructor(gameManager) {
@@ -249,24 +253,154 @@ export class BotAI {
     return best;
   }
 
+  /**
+   * =========================================================================================
+   * PREDICTIVE FREE-SPACE STEERING & OBSTACLE AVOIDANCE (`~1.05m` forward feeler probe):
+   * Inspects passengers, benches/partitions, vertical poles, and luggage props ahead.
+   * Smoothly rotates `bot.desiredDir` toward the widest open corridor and throttles speed
+   * or yields briefly when the aisle is congested so bots never pile onto one spot!
+   * =========================================================================================
+   */
+  _evaluateDirectionClearance(bot, dirX, dirZ, probeDist, passengers, obstacles, doorsOpen) {
+    let minClearance = 1.6;
+    const px = bot.position.x;
+    const pz = bot.position.z;
+    const sample1X = px + dirX * (probeDist * 0.52);
+    const sample1Z = pz + dirZ * (probeDist * 0.52);
+    const sample2X = px + dirX * probeDist;
+    const sample2Z = pz + dirZ * probeDist;
+
+    // 1. Check Bench Colliders & Cabin Inner Walls at probe points (when inside cabin)
+    if (pz > -2.25) {
+      for (const [sx, sz] of [[sample1X, sample1Z], [sample2X, sample2Z]]) {
+        const inDoor = doorsOpen && (Math.abs(sx - -5.05) < 0.56 || Math.abs(sx - 5.05) < 0.56);
+        if (Math.abs(sx) > 6.08) minClearance = Math.min(minClearance, Math.max(0, 6.22 - Math.abs(sx)));
+        if (!inDoor && sz < -0.96 && Math.abs(sx) < 4.1) {
+          minClearance = Math.min(minClearance, Math.max(0, sz - -1.04));
+        }
+        if (sz > 0.96 && Math.abs(sx) < 3.4) {
+          minClearance = Math.min(minClearance, Math.max(0, 1.04 - sz));
+        }
+        if (!inDoor && sz < -1.88) {
+          minClearance = Math.min(minClearance, Math.max(0, sz - -1.94));
+        }
+      }
+    }
+
+    // 2. Check Other Passengers within ~1.15m forward cone
+    for (const o of passengers) {
+      if (o === bot || o.isEliminated || !o.mesh.visible) continue;
+      const toX = o.position.x - px;
+      const toZ = o.position.z - pz;
+      const dCenter = Math.hypot(toX, toZ);
+      if (dCenter > probeDist + 0.55) continue;
+      const fwdProj = toX * dirX + toZ * dirZ;
+      if (fwdProj < -0.15) continue; // Behind us -> ignore!
+      const d1 = Math.hypot(o.position.x - sample1X, o.position.z - sample1Z) - (o.seatSlot ? 0.42 : 0.34);
+      const d2 = Math.hypot(o.position.x - sample2X, o.position.z - sample2Z) - (o.seatSlot ? 0.42 : 0.34);
+      minClearance = Math.min(minClearance, Math.max(0, Math.min(d1, d2)));
+    }
+
+    // 3. Check Cabin Vertical Poles (`CABIN_POLES`)
+    for (const pole of CABIN_POLES) {
+      const fwdProj = (pole.x - px) * dirX + (pole.z - pz) * dirZ;
+      if (fwdProj < -0.1 || fwdProj > probeDist + 0.35) continue;
+      const d1 = Math.hypot(pole.x - sample1X, pole.z - sample1Z) - 0.22;
+      const d2 = Math.hypot(pole.x - sample2X, pole.z - sample2Z) - 0.22;
+      minClearance = Math.min(minClearance, Math.max(0, Math.min(d1, d2)));
+    }
+
+    // 4. Check Aisle Props (Suitcase & Market Cart)
+    if (obstacles?.items) {
+      for (const it of obstacles.items) {
+        const fwdProj = (it.pos.x - px) * dirX + (it.pos.z - pz) * dirZ;
+        if (fwdProj < -0.1 || fwdProj > probeDist + 0.5) continue;
+        const d1 = Math.hypot(it.pos.x - sample1X, it.pos.z - sample1Z) - it.radius;
+        const d2 = Math.hypot(it.pos.x - sample2X, it.pos.z - sample2Z) - it.radius;
+        minClearance = Math.min(minClearance, Math.max(0, Math.min(d1, d2)));
+      }
+    }
+
+    return minClearance;
+  }
+
   _steerTowards(bot, tx, tz, dt, ratio = 1.0) {
     if (bot.state === 'SITTING' || bot.seatSlot) return;
     const [dx, dz] = [tx - bot.position.x, tz - bot.position.z];
     const dist = Math.hypot(dx, dz);
     if (dist < 0.24) {
-      // Smooth deadzone arrival damping so standing bots come to a calm halt without oscillating!
       bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, 0, dt * 10);
       bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, 0, dt * 10);
       return;
     }
-    const arrivalScale = dist < 0.7 ? (dist - 0.16) / 0.54 : 1.0;
-    const spd = bot.trait.speed * ratio * arrivalScale * (bot.charmSlowTimer > 0 ? 0.35 : 1.0);
-    bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, (dx / dist) * spd, dt * 8);
-    bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, (dz / dist) * spd, dt * 8);
-    const targetYaw = Math.atan2(dx / dist, dz / dist);
-    let diff = targetYaw - bot.facingAngle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    bot.facingAngle += diff * Math.min(1, dt * 8.5);
+
+    const goalDirX = dx / dist;
+    const goalDirZ = dz / dist;
+    const probeDist = Math.min(1.05, Math.max(0.55, dist));
+    const passengers = this.gm?.passengers || [];
+    const obstacles = this.gm?.obstacles || null;
+    const doorsOpen = this.gm?.phase === PHASES.STOP || this.gm?.phase === PHASES.TRANSFER;
+
+    // Evaluate straight path first (`~1.0m` forward obstacle check)
+    const straightClear = this._evaluateDirectionClearance(bot, goalDirX, goalDirZ, probeDist, passengers, obstacles, doorsOpen);
+    let bestDirX = goalDirX;
+    let bestDirZ = goalDirZ;
+    let bestClearance = straightClear;
+
+    // Consistent per-bot left/right tie-breaker bias so oncoming commuters pass cleanly on opposite sides without mirroring!
+    const sideBias = ((bot.id || 'b').charCodeAt((bot.id || 'b').length - 1) % 2 === 0 ? 1 : -1) * 0.035;
+
+    if (straightClear < 0.52) {
+      // Obstacle ahead within 1.0m -> search left/right/diagonal feelers for the widest open space!
+      let bestScore = -999;
+      for (let i = 0; i < STEER_ANGLES.length; i++) {
+        const ang = STEER_ANGLES[i];
+        const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
+        const candX = goalDirX * cosA - goalDirZ * sinA;
+        const candZ = goalDirX * sinA + goalDirZ * cosA;
+        const clr = this._evaluateDirectionClearance(bot, candX, candZ, probeDist, passengers, obstacles, doorsOpen);
+        const alignBonus = Math.cos(ang) * 0.26;
+        const consistencyBonus = bot.desiredDir.x * candX + bot.desiredDir.y * candZ;
+        const score = clr * 1.45 + alignBonus + consistencyBonus * 0.14 + Math.sign(ang) * sideBias;
+        if (score > bestScore) {
+          bestScore = score;
+          bestDirX = candX;
+          bestDirZ = candZ;
+          bestClearance = clr;
+        }
+      }
+      if (Math.abs(bestDirX - goalDirX) > 0.12 || Math.abs(bestDirZ - goalDirZ) > 0.12) {
+        bot.avoidDetourCount = (bot.avoidDetourCount || 0) + 1;
+      }
+    }
+
+    // Smoothly rotate `bot.desiredDir` toward the widest open corridor!
+    bot.desiredDir.x = THREE.MathUtils.lerp(bot.desiredDir.x, bestDirX, Math.min(1, dt * 8.5));
+    bot.desiredDir.y = THREE.MathUtils.lerp(bot.desiredDir.y, bestDirZ, Math.min(1, dt * 8.5));
+    const dLen = Math.hypot(bot.desiredDir.x, bot.desiredDir.y) || 1;
+    bot.desiredDir.x /= dLen;
+    bot.desiredDir.y /= dLen;
+
+    // Congestion Throttle / Polite Yielding: slow down or pause briefly if all forward directions are tightly packed!
+    let crowdThrottle = 1.0;
+    if (bestClearance < 0.16 && !bot.isPanickedExit) {
+      crowdThrottle = 0.08; // Wait calmly for narrow bottleneck to open instead of ramming into a pile!
+    } else if (bestClearance < 0.45) {
+      crowdThrottle = THREE.MathUtils.lerp(0.28, 1.0, (bestClearance - 0.16) / 0.29);
+    }
+
+    const arrivalScale = dist < 0.72 ? (dist - 0.16) / 0.56 : 1.0;
+    const spd = bot.trait.speed * ratio * arrivalScale * crowdThrottle * (bot.charmSlowTimer > 0 ? 0.35 : 1.0);
+    bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, bot.desiredDir.x * spd, dt * 8.5);
+    bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, bot.desiredDir.y * spd, dt * 8.5);
+
+    if (spd > 0.12) {
+      const targetYaw = Math.atan2(bot.desiredDir.x, bot.desiredDir.y);
+      let diff = targetYaw - bot.facingAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      bot.facingAngle += diff * Math.min(1, dt * 8.5);
+    }
   }
 }

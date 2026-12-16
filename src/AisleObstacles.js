@@ -130,9 +130,11 @@ export class AisleObstacles {
 
             const extra = it.type === 'suitcase' && Math.abs(it.vel.x) > 3.2 ? 4.2 : 1.3;
             if (!p.isHoldingStrap) {
+              p.velocity.multiplyScalar(0.68);
               p.velocity.x += nx * extra * rP;
               p.velocity.z += nz * extra * rP;
             }
+            p.triggerCollisionBump?.(nx, nz, THREE.MathUtils.clamp(extra * 0.45, 0.55, 1.35));
             it.vel.x -= nx * 2.2 * rO;
             it.vel.z -= nz * 2.2 * rO;
           }

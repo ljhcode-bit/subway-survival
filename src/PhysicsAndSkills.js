@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { TRAIT_TYPES } from './Config.js';
 
 const MIN_SEPARATION = 0.58; // Minimum >= 0.55m horizontal separation across WALKING / STANDING / EXITING movers!
+export const CABIN_POLES = [
+  { x: -3.5, z: 0.0, r: 0.09 },
+  { x: -0.55, z: 0.12, r: 0.09 },
+  { x: 3.5, z: 0.0, r: 0.09 },
+];
 
 function clampOutOfBenchBoxes(p, r) {
   // 1. Back bench row + tempered glass windscreens (X in [-4.05, +4.05], Z in [-2.45, -1.04])
@@ -58,10 +63,12 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false) {
     }
   }
 
-  // Smooth Over-Damped Position Separation (>= 0.58m, ZERO abrupt 0.9m/s velocity bounce spikes!)
+  // Unavoidable Collision Physical Resolution: push out by overlap + damp velocity + short knockback impulse + upper-body bump stagger (0.28~0.38s)!
   for (let iter = 0; iter < 3; iter++) {
     for (let i = 0; i < activeMovers.length; i++) {
       const a = activeMovers[i];
+
+      // 1) Passenger vs Passenger unavoidable collision
       for (let j = i + 1; j < activeMovers.length; j++) {
         const b = activeMovers[j];
         const dx = b.position.x - a.position.x;
@@ -76,21 +83,59 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false) {
           const mB = b.trait.mass * (b.isHoldingStrap ? 3.5 : b.isPanickedExit ? 1.5 : 1);
           const rA = mB / (mA + mB);
           const rB = mA / (mA + mB);
-          a.position.x -= nx * over * rA * 0.85;
-          a.position.z -= nz * over * rA * 0.85;
-          b.position.x += nx * over * rB * 0.85;
-          b.position.z += nz * over * rB * 0.85;
+          a.position.x -= nx * over * rA;
+          a.position.z -= nz * over * rA;
+          b.position.x += nx * over * rB;
+          b.position.z += nz * over * rB;
 
-          // Cancel only inward closing velocity without injecting constant outward bounce jitter!
-          const closing = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz;
-          if (closing > 0) {
-            if (!a.isHoldingStrap) { a.velocity.x -= nx * closing * rA * 0.9; a.velocity.z -= nz * closing * rA * 0.9; }
-            if (!b.isHoldingStrap) { b.velocity.x += nx * closing * rB * 0.9; b.velocity.z += nz * closing * rB * 0.9; }
+          if (iter === 0) {
+            const closing = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz;
+            if (closing > 0.12 || over > 0.04) {
+              // Damp existing velocity + apply short physical knockback impulse!
+              const kb = Math.min(2.1, Math.max(0.55, closing * 0.65 + over * 3.2));
+              if (!a.isHoldingStrap) {
+                a.velocity.multiplyScalar(0.65);
+                a.velocity.x -= nx * kb * rA;
+                a.velocity.z -= nz * kb * rA;
+              }
+              if (!b.isHoldingStrap) {
+                b.velocity.multiplyScalar(0.65);
+                b.velocity.x += nx * kb * rB;
+                b.velocity.z += nz * kb * rB;
+              }
+              const hitMag = THREE.MathUtils.clamp(closing * 0.45 + over * 2.5, 0.55, 1.35);
+              a.triggerCollisionBump?.(-nx, -nz, hitMag * rA * 1.6);
+              b.triggerCollisionBump?.(nx, nz, hitMag * rB * 1.6);
+            }
           }
         }
       }
 
-      // Smoothly keep standing movers >= 0.68m clear of seated passengers (seated passenger never moves!)
+      // 2) Standing Mover vs Cabin Vertical Stainless Poles (`[-3.5, 0]`, `[-0.55, 0.12]`, `[3.5, 0]`)
+      for (const pole of CABIN_POLES) {
+        const dx = a.position.x - pole.x;
+        const dz = a.position.z - pole.z;
+        const dist = Math.hypot(dx, dz);
+        const minPoleD = a.collisionRadius + pole.r + 0.05;
+        if (dist < minPoleD) {
+          const nx = dist > 0.001 ? dx / dist : 1;
+          const nz = dist > 0.001 ? dz / dist : 0;
+          const over = minPoleD - dist;
+          a.position.x += nx * over;
+          a.position.z += nz * over;
+          if (iter === 0) {
+            const intoPole = -(a.velocity.x * nx + a.velocity.z * nz);
+            if (intoPole > 0.15) {
+              a.velocity.multiplyScalar(0.58);
+              a.velocity.x += nx * Math.min(1.6, intoPole * 0.8 + 0.45);
+              a.velocity.z += nz * Math.min(1.6, intoPole * 0.8 + 0.45);
+              a.triggerCollisionBump?.(nx, nz, THREE.MathUtils.clamp(intoPole * 0.5, 0.55, 1.25));
+            }
+          }
+        }
+      }
+
+      // 3) Standing Mover vs Seated Commuter knees (SITTING commuter is 100% excluded from knockback/movement!)
       for (const s of seated) {
         const dx = a.position.x - s.position.x;
         const dz = a.position.z - s.position.z;
@@ -100,12 +145,16 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false) {
           const nx = dist > 0.001 ? dx / dist : 0;
           const nz = dist > 0.001 ? dz / dist : (s.position.z < 0 ? 1 : -1);
           const over = minSeatD - dist;
-          a.position.x += nx * over * 0.9;
-          a.position.z += nz * over * 0.9;
-          const intoSeat = a.velocity.x * nx + a.velocity.z * nz;
-          if (intoSeat < 0) {
-            a.velocity.x -= nx * intoSeat;
-            a.velocity.z -= nz * intoSeat;
+          a.position.x += nx * over;
+          a.position.z += nz * over;
+          if (iter === 0) {
+            const intoSeat = -(a.velocity.x * nx + a.velocity.z * nz);
+            if (intoSeat > 0.15) {
+              a.velocity.multiplyScalar(0.6);
+              a.velocity.x += nx * Math.min(1.5, intoSeat * 0.6 + 0.4);
+              a.velocity.z += nz * Math.min(1.5, intoSeat * 0.6 + 0.4);
+              a.triggerCollisionBump?.(nx, nz, THREE.MathUtils.clamp(intoSeat * 0.45, 0.5, 1.15));
+            }
           }
         }
       }
@@ -190,9 +239,11 @@ export function executeTraitSkill(u, passengers, seatSlots, vfx, sound, addShake
       const diff = new THREE.Vector3().subVectors(o.position, u.position).setY(0);
       const d = diff.length();
       if (d < 1.85) {
-        o.velocity.addScaledVector(diff.normalize(), (8.8 / o.trait.mass) * (1.15 - d / 2.4));
+        const dir = diff.normalize();
+        o.velocity.addScaledVector(dir, (8.8 / o.trait.mass) * (1.15 - d / 2.4));
         o.isHoldingStrap = false;
         o.reactionTimer = 0.4;
+        o.triggerCollisionBump?.(dir.x, dir.z, 1.35);
       }
     }
   } else if (tid === TRAIT_TYPES.ELDER) {

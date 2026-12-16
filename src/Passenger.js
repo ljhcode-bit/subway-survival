@@ -107,6 +107,17 @@ export class Passenger {
     this.reactionTimer = 0;
     this.animTime = Math.random() * 10;
 
+    // Predictive Steering & Physical Bump/Stagger Reaction State (0.25~0.4s upper-body twist & shoulder recoil!)
+    this.desiredDir = new THREE.Vector2(0, 1);
+    this.bumpTimer = 0;
+    this.bumpDuration = 0.34;
+    this.bumpCooldown = 0;
+    this.bumpLocalX = 0;
+    this.bumpLocalZ = 0;
+    this.bumpTwistYaw = 0;
+    this.avoidDetourCount = 0;
+    this.bumpCount = 0;
+
     // Individual Seed & Smooth Sub-Behavior Blend Timer (6.5~11.5s relaxed switching cycle, smoothly interpolated!)
     let hash = 0;
     for (let i = 0; i < this.id.length; i++) hash = (hash * 31 + this.id.charCodeAt(i)) | 0;
@@ -305,6 +316,29 @@ export class Passenger {
     }
   }
 
+  /**
+   * Applies physical shoulder-bump stagger & upper-body twist recoil (0.28~0.38s posture recovery)
+   * when an unavoidable collision occurs with another passenger, pole, seat, or prop!
+   */
+  triggerCollisionBump(worldPushX, worldPushZ, intensity = 1.0) {
+    if (this.state === 'SITTING' || this.seatSlot || this.isEliminated) return;
+    if (this.bumpCooldown > 0) return;
+    this.bumpCooldown = 0.24;
+    this.bumpDuration = 0.28 + Math.min(0.12, intensity * 0.08);
+    this.bumpTimer = this.bumpDuration;
+    this.bumpCount++;
+
+    // Transform world impact direction into character's local frame (localX = lateral shoulder, localZ = front/back chest)
+    const cosY = Math.cos(-this.facingAngle);
+    const sinY = Math.sin(-this.facingAngle);
+    const lx = worldPushX * cosY - worldPushZ * sinY;
+    const lz = worldPushX * sinY + worldPushZ * cosY;
+    const clamped = THREE.MathUtils.clamp(intensity, 0.45, 1.45);
+    this.bumpLocalX = THREE.MathUtils.clamp(lx, -1, 1) * 0.22 * clamped;
+    this.bumpLocalZ = THREE.MathUtils.clamp(lz, -1, 1) * 0.20 * clamped;
+    this.bumpTwistYaw = -THREE.MathUtils.clamp(lx, -1, 1) * 0.28 * clamped;
+  }
+
   canFitInSeat(slot) {
     if (
       !slot ||
@@ -338,6 +372,7 @@ export class Passenger {
     this.state = 'SITTING';
     this.stateCooldown = 1.65; // Lock SITTING transition for >= 1.5s!
     this.smoothedSpeed = 0;
+    this.bumpTimer = 0;
     this.cachedSeatOffsetY = null;
     this.onPlatformBench = Boolean(slot.isPlatformBench);
     slot.occupant = this;
@@ -400,6 +435,8 @@ export class Passenger {
     this.skillCooldownTimer = Math.max(0, this.skillCooldownTimer - dt);
     this.fakeBaitTimer = Math.max(0, this.fakeBaitTimer - dt);
     this.reactionTimer = Math.max(0, this.reactionTimer - dt);
+    this.bumpTimer = Math.max(0, this.bumpTimer - dt);
+    this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
 
     if (this.squashRecoverTimer > 0) {
       if ((this.squashRecoverTimer -= dt) <= 0) this.squashRatio = 1.0;
@@ -582,7 +619,25 @@ export class Passenger {
         }
       }
     } else {
-      // WALKING / STANDING / EXITING: Zero out all sitting pose offsets & blend relaxed natural arms!
+      // WALKING / STANDING / EXITING: Zero out all sitting pose offsets & blend relaxed natural arms + physical collision bump stagger!
+      if (this.bumpTimer > 0 && this.bumpDuration > 0) {
+        const p = 1.0 - this.bumpTimer / this.bumpDuration; // 0 -> 1 over 0.28~0.38s
+        const env = Math.sin(p * Math.PI) * (1.0 - p * 0.35); // sharp physical recoil -> smooth posture recovery!
+        const wobble = Math.sin(p * Math.PI * 3.0) * 0.35 * env;
+        _eulerLook.set(-this.bumpLocalZ * env, this.bumpTwistYaw * env + wobble * 0.2, this.bumpLocalX * env);
+        _qTmpSwing.setFromEuler(_eulerLook);
+        if (b.spine) b.spine.quaternion.multiply(_qTmpSwing);
+        if (b.spine2) b.spine2.quaternion.multiply(_qTmpSwing);
+        // Reactive shoulder/arm flinch on bumped side
+        if (b.leftArm && this.bumpLocalX < 0) {
+          _qTmpSwing.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.24 * env);
+          b.leftArm.quaternion.multiply(_qTmpSwing);
+        } else if (b.rightArm && this.bumpLocalX >= 0) {
+          _qTmpSwing.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.24 * env);
+          b.rightArm.quaternion.multiply(_qTmpSwing);
+        }
+      }
+
       if (!this.actions.Idle && !this.actions.Walk) {
         if (b.leftArm?.userData?.bindQuat) b.leftArm.quaternion.copy(b.leftArm.userData.bindQuat).multiply(_qIdleAdductL);
         if (b.rightArm?.userData?.bindQuat) b.rightArm.quaternion.copy(b.rightArm.userData.bindQuat).multiply(_qIdleAdductR);
@@ -767,7 +822,13 @@ export class Passenger {
 
     const xz = 1 + (1 - this.squashRatio) * 0.48;
     this.visualRoot.scale.set(xz, this.squashRatio, xz);
-    this.visualRoot.rotation.set(THREE.MathUtils.lerp(this.visualRoot.rotation.x, leanX, dt * 8), this.facingAngle, 0);
+    const bumpRollZ = !isSeated && this.bumpTimer > 0 ? Math.sin((1 - this.bumpTimer / this.bumpDuration) * Math.PI) * this.bumpLocalX * 0.45 : 0;
+    const bumpPitchX = !isSeated && this.bumpTimer > 0 ? Math.sin((1 - this.bumpTimer / this.bumpDuration) * Math.PI) * (-this.bumpLocalZ * 0.45) : 0;
+    this.visualRoot.rotation.set(
+      THREE.MathUtils.lerp(this.visualRoot.rotation.x, leanX + bumpPitchX, dt * 10),
+      this.facingAngle,
+      THREE.MathUtils.lerp(this.visualRoot.rotation.z, bumpRollZ, dt * 12)
+    );
     this.mesh.position.copy(this.position);
 
     if (isSeated) {
