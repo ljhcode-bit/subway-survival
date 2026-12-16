@@ -43,6 +43,7 @@ export class PlatformStation {
 
     this.benchSlots = [];
     this.sparkles = [];
+    this.departingFigures = [];
     this.currentX = 28;
     this.targetX = 28;
     this.isDocked = false;
@@ -144,7 +145,51 @@ export class PlatformStation {
     });
   }
 
+  clearDepartingCommuters() {
+    for (const fig of this.departingFigures) {
+      if (fig.parent) fig.parent.remove(fig);
+    }
+    this.departingFigures.length = 0;
+  }
+
+  /**
+   * Keeps alighted commuters standing visibly on the platform beside the benches so when doors close
+   * and the train departs, they smoothly recede backward behind the glass doors & windows!
+   */
+  adoptDepartingCommuter(passenger) {
+    if (!passenger || !passenger.visualRoot) return;
+    const b = passenger.bones;
+    if (b?.hips?.userData?.bindPos) {
+      b.hips.position.copy(b.hips.userData.bindPos);
+    }
+    passenger.state = 'STANDING';
+    if (passenger.actions?.Walk) {
+      passenger._activateExclusiveClip?.('Walk', 1.0);
+    } else {
+      passenger._activateExclusiveClip?.('Idle', 1.0);
+    }
+    if (passenger.mixer) passenger.mixer.update(0.25 + Math.random() * 0.5);
+    // Guarantee arms are naturally relaxed at sides (never stuck in horizontal bind T-pose!)
+    if (!passenger.actions?.Idle && !passenger.actions?.Walk) {
+      if (b?.leftArm?.userData?.bindQuat) b.leftArm.quaternion.copy(b.leftArm.userData.bindQuat).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1.15));
+      if (b?.rightArm?.userData?.bindQuat) b.rightArm.quaternion.copy(b.rightArm.userData.bindQuat).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -1.15));
+    }
+    passenger._applyPostMixerCalibration?.(false, 0, false, false);
+    if (passenger.phoneGroup) passenger.phoneGroup.visible = false;
+
+    const fig = passenger.visualRoot;
+    if (fig.parent) fig.parent.remove(fig);
+    const localX = passenger.position.x - this.currentX + (Math.random() - 0.5) * 0.65;
+    const localZ = THREE.MathUtils.clamp(passenger.position.z - 0.35 - Math.random() * 0.45, -4.15, -3.15);
+    fig.position.set(localX, 0, localZ);
+    fig.rotation.set(0, (Math.random() - 0.5) * 0.7, 0);
+    fig.scale.set(1, 1, 1);
+    this.group.add(fig);
+    this.departingFigures.push(fig);
+  }
+
   arriveAtStation(stationName, isTransfer = false) {
+    this.clearDepartingCommuters();
     this.signMat.map.dispose();
     this.signMat.map = makeStationSignTexture(isTransfer ? `${stationName} 환승` : stationName);
     this.signMat.needsUpdate = true;
@@ -158,11 +203,12 @@ export class PlatformStation {
 
   departStation() {
     this.isDocked = false;
-    this.targetX = -26;
+    this.targetX = -34;
     for (const s of this.benchSlots) s.occupant = null;
   }
 
   reset() {
+    this.clearDepartingCommuters();
     this.isDocked = false;
     this.currentX = 26;
     this.targetX = 26;
@@ -174,13 +220,19 @@ export class PlatformStation {
     return Math.abs(x - -4.95) < 0.86 || Math.abs(x - 4.95) < 0.86;
   }
 
-  update(dt) {
+  update(dt, trainSpeed = 0) {
     if (!this.group.visible) return;
     this.animTime += dt;
-    this.currentX = THREE.MathUtils.lerp(this.currentX, this.targetX, dt * (this.isDocked ? 6.5 : 2.8));
+    if (this.isDocked) {
+      this.currentX = THREE.MathUtils.lerp(this.currentX, this.targetX, dt * 6.5);
+    } else {
+      // Smoothly recede behind glass doors & windows aligned with train departure acceleration!
+      this.currentX -= Math.max(4.8, trainSpeed * 1.15) * dt;
+    }
     this.group.position.x = this.currentX;
 
-    if (!this.isDocked && this.currentX < -22) {
+    if (!this.isDocked && this.currentX < -32) {
+      this.clearDepartingCommuters();
       this.group.visible = false;
       return;
     }

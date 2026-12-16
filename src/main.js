@@ -74,16 +74,20 @@ const sceneryManager = new SceneryManager(scene, { ambient: ambientLight, dir: d
 const uiManager = new UIManager(camera, renderer);
 const soundManager = new SoundManager();
 const gameManager = new GameManager(scene, subwayCar, platformStation, sceneryManager, uiManager, soundManager);
+window.__subwayGM = gameManager;
 
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingBarFill = document.getElementById('loading-bar-fill');
 const loadingPct = document.getElementById('loading-pct');
 
-preloadCharacterModels((done, total) => {
-  const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
-  if (loadingBarFill) loadingBarFill.style.width = `${pct}%`;
-  if (loadingPct) loadingPct.textContent = `실사 승객 탑승 중... ${pct}%`;
-}).then(() => {
+preloadCharacterModels(
+  (done, total) => {
+    const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+    if (loadingBarFill) loadingBarFill.style.width = `${pct}%`;
+    if (loadingPct) loadingPct.textContent = `실사 승객 탑승 중... ${pct}%`;
+  },
+  (lateMeta) => gameManager.upgradeDuplicateNPC(lateMeta)
+).then(() => {
   gameManager.startNewGame();
   if (loadingOverlay) {
     loadingOverlay.classList.add('fade-out');

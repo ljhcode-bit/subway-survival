@@ -60,10 +60,18 @@ export class LivePortraitRenderer {
     const maxY = box.max.y > 0.5 ? box.max.y : built.worldHeight || 1.74;
     const minY = Math.max(0, box.min.y);
     const totalHeight = maxY - minY;
-    const headY = maxY - totalHeight * 0.125;
-    const centerX = (box.min.x + box.max.x) * 0.5;
+    let headY = maxY - totalHeight * 0.115;
+    let centerX = (box.min.x + box.max.x) * 0.5;
+    if (built.bones?.head) {
+      const hp = new THREE.Vector3();
+      built.bones.head.getWorldPosition(hp);
+      if (hp.y > 0.8) {
+        headY = hp.y + 0.055;
+        centerX = hp.x;
+      }
+    }
 
-    this.camera.position.set(centerX, headY + 0.006, 0.78);
+    this.camera.position.set(centerX, headY + 0.01, 0.82);
     this.camera.lookAt(centerX, headY, 0);
 
     const prevTarget = this.mainRenderer.getRenderTarget();

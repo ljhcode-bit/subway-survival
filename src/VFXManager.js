@@ -54,6 +54,10 @@ export class VFXManager {
   }
 
   // Drunk E-Skill: Volumetric Green Toxic Gas Puff Cloud!
+  spawnToxicCloud(pos) {
+    this.spawnGasCloud(pos);
+  }
+
   spawnGasCloud(pos) {
     const group = new THREE.Group();
     group.position.set(pos.x, 0.95, pos.z);

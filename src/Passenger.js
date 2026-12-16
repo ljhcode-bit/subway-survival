@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TRAIT_TYPES, BALANCE } from './Config.js';
-import { createCharacterVisual } from './AssetLoader.js';
+import { createCharacterVisual, instantiatePedByMeta } from './AssetLoader.js';
 
 function makeFloorMeDecal() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64;
@@ -14,15 +14,19 @@ function makeFloorMeDecal() {
   return tex;
 }
 
-// Post-mixer ~80-deg seated thigh/calf calibration + fallback full 80-deg bend if a GLB lacks a dedicated sit clip!
 const _qThighRefine = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14);
 const _qKneeRefine = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.10);
-const _qThighFull80 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.40);
-const _qKneeFull80 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.40);
+const _qThighFull90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.46);
+const _qKneeFull90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.46);
 const _qFemAdductL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.06);
 const _qFemAdductR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.06);
-const _qLookYaw = new THREE.Quaternion();
-const _vAxisY = new THREE.Vector3(0, 1, 0);
+const _qPhoneLapForeArm = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.32);
+const _qBagHugL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.35);
+const _qBagHugR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.35);
+const _qRelaxArmL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.72);
+const _qRelaxArmR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.72);
+const _qLookRot = new THREE.Quaternion();
+const _eulerLook = new THREE.Euler();
 const _handWorld = new THREE.Vector3();
 const _tmpBonePos = new THREE.Vector3();
 
@@ -56,9 +60,12 @@ export class Passenger {
     this.hasDedicatedSitClip = true;
     this.onPlatformBench = false;
     this.willAlightReal = false;
+    this.willAlightLate = false;
     this.willAlightFake = false;
     this.isShowingTell = false;
+    this.tellElapsed = 0;
     this.isExitingTrain = false;
+    this.isPanickedExit = false;
     this.fakeBaitTimer = 0;
 
     this.inCrushTower = false;
@@ -85,20 +92,19 @@ export class Passenger {
   }
 
   get collisionRadius() {
-    return 0.31 * this.trait.width;
+    return 0.24 * this.trait.width;
   }
 
   _buildOverlays() {
-    // Smartphone mesh dynamically tracked to `mixamorigRightHand` bone!
     this.phoneGroup = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.012), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 }));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.135, 0.011), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 }));
     const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.066, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 1.9 })
+      new THREE.PlaneGeometry(0.064, 0.116),
+      new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 1.85 })
     );
-    screen.position.set(0, 0.003, 0.007);
-    body.rotation.set(-0.75, 0.15, 0.1);
-    screen.rotation.set(-0.75, 0.15, 0.1);
+    screen.position.set(0, 0.002, 0.0065);
+    body.rotation.set(-0.78, 0.08, 0.05);
+    screen.rotation.set(-0.78, 0.08, 0.05);
     this.phoneGroup.add(body, screen);
     this.phoneGroup.visible = false;
     this.visualRoot.add(this.phoneGroup);
@@ -144,27 +150,45 @@ export class Passenger {
     this.effectGroup.add(this.stunEffect);
   }
 
-  applyTrait(traitSpec, customPersona = null) {
-    this.trait = traitSpec;
+  _installBuiltVisual(built, meta) {
     if (this.modelContainer) this.visualRoot.remove(this.modelContainer);
-    for (const p of this.particles) this.visualRoot.remove(p.mesh);
-    this.particles = [];
-
-    const built = createCharacterVisual(traitSpec, customPersona);
     this.modelContainer = built.container;
     this.mixer = built.mixer;
     this.actions = built.actions;
     this.bones = built.bones || {};
     this.hasDedicatedSitClip = Boolean(built.hasDedicatedSitClip);
-    this.modelScale = built.modelScale || 1.85;
-    this.pedMeta = built.pedMeta;
-    this.appearanceSignature = built.appearanceSignature;
-    this.heightScale = built.heightScale;
+    this.modelScale = built.scale || built.modelScale || 1.85;
+    this.pedMeta = meta;
+    this.appearanceSignature = meta.id;
+    this.heightScale = meta.h / 1.74;
     this.worldHeight = built.worldHeight;
-    this.persona = built.persona || customPersona || traitSpec.persona;
-    this.activeActionName = 'Idle';
-    if (this.actions.Idle) this.actions.Idle.time = Math.random() * 2.5;
+    this.persona = meta.role;
+    this.activeActionName = '';
     this.visualRoot.add(built.container);
+
+    if (this.seatSlot) {
+      this.state = 'SITTING';
+      this._activateExclusiveClip('Sit', 1.0);
+      this._applyPostMixerCalibration(true, 0, false);
+    } else {
+      this.state = 'STANDING';
+      this._activateExclusiveClip('Idle', 1.0);
+      if (this.actions.Idle) this.actions.Idle.time = Math.random() * 2.5;
+    }
+  }
+
+  swapToUniquePedMeta(meta) {
+    const built = instantiatePedByMeta(meta);
+    this._installBuiltVisual(built, meta);
+  }
+
+  applyTrait(traitSpec, customPersona = null) {
+    this.trait = traitSpec;
+    for (const p of this.particles) this.visualRoot.remove(p.mesh);
+    this.particles = [];
+
+    const built = createCharacterVisual(traitSpec, customPersona);
+    this._installBuiltVisual(built, built.pedMeta);
 
     const isDrunk = traitSpec.id === TRAIT_TYPES.DRUNK;
     if (isDrunk || traitSpec.id === TRAIT_TYPES.IDOL) {
@@ -176,28 +200,52 @@ export class Passenger {
         this.particles.push({ mesh: m, offset: i * 1.3 });
       }
     }
-
-    if (this.seatSlot) {
-      this._switchClip('Sit', 1.0, true);
-      this._applyPostMixerCalibration(true, false, false);
-    }
   }
 
-  _switchClip(name, timeScale = 1.0, instant = false) {
+  // HARD STATE-MACHINE ACTION LOCK: Guarantees Sitting clips have 0 weight when Standing/Walking (zero seated-walking bug!)
+  _activateExclusiveClip(name, timeScale = 1.0) {
     if (!this.mixer || !this.actions[name]) return;
-    const next = this.actions[name];
-    next.timeScale = timeScale;
-    if (this.activeActionName === name && !instant) return;
-    const prev = this.actions[this.activeActionName];
-    if (instant) {
-      if (prev && prev !== next) prev.stop();
-      next.reset().setEffectiveWeight(1).play();
-      this.mixer.update(0.033);
-    } else {
-      next.reset().setEffectiveWeight(1).play();
-      if (prev && prev !== next) prev.crossFadeTo(next, 0.18, false);
+    const isSittingState = this.state === 'SITTING';
+
+    for (const [actName, act] of Object.entries(this.actions)) {
+      if (!act) continue;
+      const isSitAction = actName === 'Sit' || actName === 'SitDoze';
+      // Hard-kill any incompatible state clip immediately so weights can NEVER stick!
+      if ((isSittingState && !isSitAction) || (!isSittingState && isSitAction)) {
+        act.enabled = false;
+        act.setEffectiveWeight(0);
+        act.stop();
+      }
     }
-    this.activeActionName = name;
+
+    const next = this.actions[name];
+    next.enabled = true;
+    next.timeScale = timeScale;
+
+    if (this.activeActionName !== name) {
+      const prev = this.actions[this.activeActionName];
+      const sameCategory =
+        prev &&
+        prev !== next &&
+        ((isSittingState && (this.activeActionName === 'Sit' || this.activeActionName === 'SitDoze')) ||
+          (!isSittingState && this.activeActionName !== 'Sit' && this.activeActionName !== 'SitDoze'));
+
+      if (sameCategory) {
+        next.reset().setEffectiveWeight(1).play();
+        prev.crossFadeTo(next, 0.16, false);
+      } else {
+        if (prev && prev !== next) {
+          prev.enabled = false;
+          prev.setEffectiveWeight(0);
+          prev.stop();
+        }
+        next.reset().setEffectiveWeight(1).play();
+        this.mixer.update(0.016);
+      }
+      this.activeActionName = name;
+    } else if (!next.isRunning()) {
+      next.reset().setEffectiveWeight(1).play();
+    }
   }
 
   canFitInSeat(slot) {
@@ -225,8 +273,8 @@ export class Passenger {
     this.facingAngle = yaw;
     this.mesh.position.copy(this.position);
     this.visualRoot.rotation.set(0, yaw, 0);
-    this._switchClip('Sit', 1.0, true);
-    this._applyPostMixerCalibration(true, false, false);
+    this._activateExclusiveClip('Sit', 1.0);
+    this._applyPostMixerCalibration(true, 0, false);
     return true;
   }
 
@@ -237,11 +285,17 @@ export class Passenger {
     this.seatSlot = null;
     this.state = 'STANDING';
     this.onPlatformBench = this.isShowingTell = false;
+    this.tellElapsed = 0;
     this.fakeBaitTimer = 0;
     this.position.set(old.position.x, 0, old.position.z + dirZ * pushDist);
-    this.velocity.set((Math.random() - 0.5) * 1.0, 0, dirZ * impulseMag);
-    this.visualRoot.position.y = 0;
-    this._switchClip('Idle', 1.0, true);
+    this.velocity.set((Math.random() - 0.5) * 0.8, 0, dirZ * impulseMag);
+    this.visualRoot.position.set(0, 0, 0);
+    this.visualRoot.rotation.set(0, this.facingAngle, 0);
+    // Restore standing hip height immediately so not a single frame looks crouched!
+    if (this.bones.hips?.userData?.bindPos) {
+      this.bones.hips.position.copy(this.bones.hips.userData.bindPos);
+    }
+    this._activateExclusiveClip('Idle', 1.0);
   }
 
   updateGaugesAndVisuals(dt, callbacks = {}) {
@@ -260,6 +314,9 @@ export class Passenger {
     }
 
     if (this.seatSlot) {
+      if (this.isShowingTell) this.tellElapsed += dt;
+      else this.tellElapsed = 0;
+
       if (this.onPlatformBench) {
         this.stamina = Math.min(100, this.stamina + BALANCE.REGEN_PLATFORM_BENCH * dt);
         this.numbness = Math.max(0, this.numbness - 45.0 * dt);
@@ -295,6 +352,7 @@ export class Passenger {
         }
       }
     } else if (!this.isExitingTrain && !this.inCrushTower) {
+      this.tellElapsed = 0;
       if (this.isCompetitor) {
         this.stamina = Math.max(0, this.stamina - BALANCE.STAMINA_DRAIN * this.trait.staminaDrainMult * dt);
         if (this.stamina <= 0 && !this.isExhausted) {
@@ -310,14 +368,13 @@ export class Passenger {
     this._updateAnimationMixer(dt);
   }
 
-  _applyPostMixerCalibration(isSeated, isRealTell, isFakeTell = false) {
+  _applyPostMixerCalibration(isSeated, realTellStage, isFakeTell = false, showPhone = false) {
     const b = this.bones;
     if (!b) return;
 
-    // 1. Run AFTER mixer.update(dt): enforce ~80-deg seated thigh & knee bend + upright backrest posture!
     if (isSeated) {
       if (!isFakeTell && b.spine && b.spine.userData?.bindQuat) {
-        b.spine.quaternion.slerp(b.spine.userData.bindQuat, 0.78);
+        b.spine.quaternion.slerp(b.spine.userData.bindQuat, 0.8);
       }
       if (b.hips && b.upLegL && b.upLegR && b.legL && b.legR) {
         if (this.hasDedicatedSitClip && this.actions.Sit) {
@@ -326,26 +383,45 @@ export class Passenger {
           b.legL.quaternion.multiply(_qKneeRefine);
           b.legR.quaternion.multiply(_qKneeRefine);
         } else {
-          // Pure procedural ~80-deg seated bone fallback if a GLB has no sit clip
           b.hips.position.y = 0.27;
-          if (b.upLegL.userData?.bindQuat) b.upLegL.quaternion.copy(b.upLegL.userData.bindQuat).multiply(_qThighFull80);
-          if (b.upLegR.userData?.bindQuat) b.upLegR.quaternion.copy(b.upLegR.userData.bindQuat).multiply(_qThighFull80);
-          if (b.legL.userData?.bindQuat) b.legL.quaternion.copy(b.legL.userData.bindQuat).multiply(_qKneeFull80);
-          if (b.legR.userData?.bindQuat) b.legR.quaternion.copy(b.legR.userData.bindQuat).multiply(_qKneeFull80);
+          if (b.upLegL.userData?.bindQuat) b.upLegL.quaternion.copy(b.upLegL.userData.bindQuat).multiply(_qThighFull90);
+          if (b.upLegR.userData?.bindQuat) b.upLegR.quaternion.copy(b.upLegR.userData.bindQuat).multiply(_qThighFull90);
+          if (b.legL.userData?.bindQuat) b.legL.quaternion.copy(b.legL.userData.bindQuat).multiply(_qKneeFull90);
+          if (b.legR.userData?.bindQuat) b.legR.quaternion.copy(b.legR.userData.bindQuat).multiply(_qKneeFull90);
         }
         if (this.pedMeta?.gender === 'F') {
           b.upLegL.quaternion.multiply(_qFemAdductL);
           b.upLegR.quaternion.multiply(_qFemAdductR);
         }
       } else if (this.modelContainer) {
-        // Non-skeletal mesh group fallback
         this.modelContainer.position.y = -0.34;
       }
-    } else if (this.modelContainer) {
-      this.modelContainer.position.y = 0;
+
+      // Lower right forearm toward lap when viewing smartphone (keeps phone above lap instead of over mouth/chin!)
+      if (showPhone && b.rightForeArm) {
+        b.rightForeArm.quaternion.multiply(_qPhoneLapForeArm);
+      }
+      // Stage 2+ Real Alighting Tell: Hug bag/briefcase with both forearms across lap/chest!
+      if (realTellStage >= 2) {
+        if (b.leftForeArm) b.leftForeArm.quaternion.multiply(_qBagHugL);
+        if (b.rightForeArm) b.rightForeArm.quaternion.multiply(_qBagHugR);
+      }
+    } else {
+      // If this character model has no skeletal Idle/Walk animation clip (static PBR mesh), relax bind A-pose arms naturally!
+      if (!this.actions.Idle && !this.actions.Walk) {
+        if (b.leftArm?.userData?.bindQuat) {
+          b.leftArm.quaternion.copy(b.leftArm.userData.bindQuat).multiply(_qRelaxArmL);
+        }
+        if (b.rightArm?.userData?.bindQuat) {
+          b.rightArm.quaternion.copy(b.rightArm.userData.bindQuat).multiply(_qRelaxArmR);
+        }
+      }
+      if (this.modelContainer) {
+        this.modelContainer.position.y = 0;
+      }
     }
 
-    // 2. Clamp Spine2 / Neck / Head rotations relative to each ped's authentic bindQuat (cures ped_05 & ped_14 tilt!)
+    // Strict Head / Neck / Spine2 Clamp relative to authentic bindQuat (cures all gym-bro neck twists!)
     for (const bone of [b.spine2, b.neck, b.head]) {
       if (bone && bone.userData?.bindQuat) {
         const bindQ = bone.userData.bindQuat;
@@ -355,18 +431,25 @@ export class Passenger {
         }
       }
     }
-    if (isRealTell && b.neck && b.neck.userData?.bindQuat) {
-      _qLookYaw.setFromAxisAngle(_vAxisY, Math.sin(this.animTime * 3.4) * 0.22);
-      b.neck.quaternion.copy(b.neck.userData.bindQuat).multiply(_qLookYaw);
+
+    // Stage 1+ Real Alighting Tell: Lift head up (-0.16 pitch) & scan overhead route map above doors!
+    if (realTellStage >= 1 && b.neck && b.neck.userData?.bindQuat) {
+      const scanYaw = Math.sin(this.animTime * 3.2) * 0.24;
+      _eulerLook.set(-0.16, scanYaw, 0);
+      _qLookRot.setFromEuler(_eulerLook);
+      b.neck.quaternion.copy(b.neck.userData.bindQuat).multiply(_qLookRot);
     }
   }
 
   _updateAnimationMixer(dt) {
     const isSeated = this.seatSlot !== null;
-    this.state = isSeated ? 'SITTING' : this.isExhausted ? 'EXHAUSTED' : this.velocity.lengthSq() > 0.04 ? 'WALKING' : 'STANDING';
+    const speed = this.velocity.length();
+    this.state = isSeated ? 'SITTING' : this.isExhausted ? 'EXHAUSTED' : speed > 0.16 ? 'WALKING' : 'STANDING';
+
     const isRealTell = isSeated && this.isShowingTell && this.willAlightReal;
     const isFakeTell = isSeated && ((this.isShowingTell && this.willAlightFake) || this.fakeBaitTimer > 0);
-    const anyTell = isRealTell || isFakeTell;
+    // 3-Stage Real Alight Progression: 1 (0~3s look up at route map) -> 2 (3~6.5s pocket phone & hug bag) -> 3 (6.5s+ lean forward ready to stand!)
+    const realTellStage = !isRealTell ? 0 : this.tellElapsed < 3.0 ? 1 : this.tellElapsed < 6.5 ? 2 : 3;
 
     this.stunEffect.visible = this.stunTimer > 0;
     if (this.stunEffect.visible) this.stunEffect.rotation.y += dt * 7.5;
@@ -379,49 +462,65 @@ export class Passenger {
 
     const inCrisis = this.isCompetitor && this.stamina <= 30 && !isSeated;
     for (const sw of this.sweatDrops) {
-      sw.mesh.visible = inCrisis || this.inCrushTower;
+      sw.mesh.visible = inCrisis || this.inCrushTower || this.isPanickedExit;
       if (sw.mesh.visible) {
         const t = (this.animTime * 2.8 + sw.phase) % 1.0;
         sw.mesh.position.set(Math.cos(sw.phase) * (0.2 + t * 0.14), 1.48 - t * 0.45, Math.sin(sw.phase) * (0.2 + t * 0.14));
       }
     }
 
-    const speed = this.velocity.length();
-    let targetY = 0;
     let leanX = 0;
 
     if (this.state === 'SITTING') {
       this.facingAngle = this.seatSlot.facingYaw ?? 0;
       if (isFakeTell && this.actions.SitDoze) {
-        this._switchClip('SitDoze', 1.15);
-      } else if (isRealTell) {
-        this._switchClip('Sit', 1.75);
-        leanX = 0.12;
+        this._activateExclusiveClip('SitDoze', 1.15);
+      } else if (realTellStage >= 3) {
+        this._activateExclusiveClip('Sit', 1.8);
+        leanX = 0.18;
+      } else if (realTellStage >= 1) {
+        this._activateExclusiveClip('Sit', 1.35);
+        leanX = 0.06;
       } else {
-        this._switchClip('Sit', 1.0);
+        this._activateExclusiveClip('Sit', 1.0);
       }
       this.visualRoot.position.x = this.numbness > 65 ? Math.sin(this.animTime * 38) * 0.02 : 0;
     } else {
       this.visualRoot.position.x = 0;
-      if (this.inCrushTower && this.actions.Run) {
-        this._switchClip('Run', 1.5);
-        targetY = -0.12;
-      } else if (speed > 3.1 && this.actions.Run) {
-        this._switchClip('Run', THREE.MathUtils.clamp(speed * 0.28, 0.85, 1.4));
-      } else if (speed > 0.18 && this.actions.Walk) {
-        this._switchClip('Walk', THREE.MathUtils.clamp(speed * 0.52, 0.72, 1.45));
+      if ((this.inCrushTower || this.isPanickedExit || speed > 2.9) && this.actions.Run) {
+        this._activateExclusiveClip('Run', this.isPanickedExit ? 1.38 : THREE.MathUtils.clamp(speed * 0.3, 0.9, 1.45));
+        if (this.isPanickedExit) leanX = 0.14;
+      } else if (speed > 0.16 && this.actions.Walk) {
+        this._activateExclusiveClip('Walk', THREE.MathUtils.clamp(speed * 0.52, 0.72, 1.45));
       } else {
-        this._switchClip('Idle', inCrisis ? 1.65 : 1.0);
+        this._activateExclusiveClip('Idle', inCrisis ? 1.55 : 1.0);
       }
       if (this.isExhausted) {
-        targetY = -0.22;
-        leanX = 0.25;
+        leanX = 0.18; // Keep upright standing legs while tired (zero crouched-sliding look!)
       }
     }
 
-    // Always run mixer.update(dt) FIRST, then apply post-mixer sitting pose & seatTopY/floorY grounding!
+    const showPhone =
+      this.state === 'SITTING' &&
+      !this.onPlatformBench &&
+      !this.inCrushTower &&
+      !isFakeTell &&
+      realTellStage < 2;
+
     if (this.mixer) this.mixer.update(dt);
-    this._applyPostMixerCalibration(this.state === 'SITTING', isRealTell, isFakeTell);
+    // Guarantee hips height & thigh/knee rotations are strictly upright whenever NOT sitting!
+    if (this.state !== 'SITTING') {
+      const standHipY = this.bones.hips?.userData?.standingHipY ?? this.bones.hips?.userData?.bindPos?.y;
+      if (standHipY !== undefined && this.bones.hips.position.y < standHipY * 0.68) {
+        this.bones.hips.position.y = standHipY;
+      }
+      if (!this.actions.Idle && !this.actions.Walk && !this.actions.Run) {
+        for (const k of ['upLegL', 'upLegR', 'legL', 'legR']) {
+          if (this.bones[k]?.userData?.bindQuat) this.bones[k].quaternion.copy(this.bones[k].userData.bindQuat);
+        }
+      }
+    }
+    this._applyPostMixerCalibration(this.state === 'SITTING', realTellStage, isFakeTell, showPhone);
 
     const xz = 1 + (1 - this.squashRatio) * 0.48;
     this.visualRoot.scale.set(xz, this.squashRatio, xz);
@@ -429,7 +528,6 @@ export class Passenger {
     this.mesh.position.copy(this.position);
 
     if (this.state === 'SITTING') {
-      // Measure actual bone heights with visualRoot.y = 0 to align thigh bottom onto seatTopY (0.355m) AND keep toes >= floorY!
       const savedY = this.visualRoot.position.y;
       this.visualRoot.position.y = 0;
       this.visualRoot.updateMatrixWorld(true);
@@ -437,27 +535,26 @@ export class Passenger {
       let desiredY = 0;
       if (this.bones.upLegL) {
         this.bones.upLegL.getWorldPosition(_tmpBonePos);
-        const thighBottomY = _tmpBonePos.y - 0.065;
-        desiredY = seatTopY - thighBottomY;
+        desiredY = seatTopY - (_tmpBonePos.y - 0.065);
       }
       if (this.bones.footL) {
         this.bones.footL.getWorldPosition(_tmpBonePos);
         const footWorldY = _tmpBonePos.y + desiredY;
         if (footWorldY < 0.02) desiredY += 0.02 - footWorldY;
       }
-      if (isRealTell) desiredY += Math.abs(Math.sin(this.animTime * 7.5)) * 0.02;
-      this.visualRoot.position.y = THREE.MathUtils.lerp(savedY, desiredY, Math.min(1, dt * 18));
+      if (realTellStage >= 3) desiredY += Math.abs(Math.sin(this.animTime * 8.5)) * 0.025;
+      this.visualRoot.position.y = THREE.MathUtils.lerp(savedY, desiredY, Math.min(1, dt * 20));
     } else {
-      this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, targetY, dt * 14);
+      // Strictly zero vertical offset when STANDING / WALKING!
+      this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, this.inCrushTower ? -0.1 : 0, dt * 18);
     }
 
-    const showPhone = this.state === 'SITTING' && !this.onPlatformBench && !anyTell && !this.inCrushTower;
     this.phoneGroup.visible = showPhone;
     if (showPhone && this.bones.rightHand) {
       this.visualRoot.updateMatrixWorld(true);
       this.bones.rightHand.getWorldPosition(_handWorld);
       this.visualRoot.worldToLocal(_handWorld);
-      this.phoneGroup.position.set(_handWorld.x + 0.03, _handWorld.y + 0.035, _handWorld.z + 0.045);
+      this.phoneGroup.position.set(_handWorld.x + 0.025, Math.min(0.68, _handWorld.y - 0.04), _handWorld.z + 0.06);
     }
 
     for (const p of this.particles) {
@@ -471,6 +568,6 @@ export class Passenger {
       this.seatSlot.occupant = null;
     }
     this.seatSlot = null;
-    this.scene.remove(this.mesh);
+    if (this.mesh.parent) this.mesh.parent.remove(this.mesh);
   }
 }

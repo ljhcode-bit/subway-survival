@@ -77,7 +77,7 @@ export class GameManager {
     this.subwayCar.initGLBProps();
     this.crushManager.reset();
     for (const p of this.passengers) p.dispose();
-    this.passengers = []; this.ui.clearAllBubbles(); this.ui.hideResultModal();
+    this.passengers = []; this.ui.hideResultModal();
     this.subwayCar.configureSeatDensity(16);
     this.subwayCar.setDoorsOpen(false); this.subwayCar.trainSpeed = 18;
     this.platform.reset(); this.obstacles.reset(1);
@@ -141,6 +141,9 @@ export class GameManager {
         if (p.isExitingTrain || leftOutside || (!p.isCompetitor && !p.seatSlot && Math.abs(p.position.x) > 4.5)) {
           if (p.isPlayer && leftOutside) playerLeftBehind = true;
           if (p.seatSlot) p.seatSlot.occupant = null;
+          if (!p.isPlayer && (leftOutside || p.isExitingTrain)) {
+            this.platform.adoptDepartingCommuter(p);
+          }
           p.isEliminated = true; p.dispose(); this.passengers.splice(i, 1);
         }
       }
@@ -202,6 +205,36 @@ export class GameManager {
     }
   }
 
+  onPassengerExitedToPlatform(bot) {
+    if (!bot || bot.isEliminated) return;
+    if (bot.seatSlot && bot.seatSlot.occupant === bot) bot.seatSlot.occupant = null;
+    bot.seatSlot = null;
+    bot.isEliminated = true;
+    bot.isExitingTrain = false;
+    if (!bot.isPlayer) {
+      this.platform.adoptDepartingCommuter(bot);
+    }
+    bot.mesh.visible = false;
+  }
+
+  upgradeDuplicateNPC(meta) {
+    if (!meta || !this.passengers?.length) return;
+    const usedIds = new Set(this.passengers.filter((p) => !p.isEliminated).map((p) => p.appearanceSignature));
+    if (usedIds.has(meta.id)) return;
+    const counts = {};
+    for (const p of this.passengers) {
+      if (!p.isEliminated) counts[p.appearanceSignature] = (counts[p.appearanceSignature] || 0) + 1;
+    }
+    const dupTarget =
+      this.passengers.find((p) => !p.isPlayer && !p.isEliminated && counts[p.appearanceSignature] > 1 && p.trait?.id === meta.trait) ||
+      this.passengers.find((p) => !p.isPlayer && !p.isEliminated && counts[p.appearanceSignature] > 1);
+    if (dupTarget && typeof dupTarget.swapToUniquePedMeta === 'function') {
+      dupTarget.swapToUniquePedMeta(meta);
+      return true;
+    }
+    return false;
+  }
+
   onPassengerSeated(p, slot) {
     if (slot.isPlatformBench) return this.vfx.spawnAuraBurst(p.position, 0x10b981);
     const neighbors = [slot.leftSlot?.occupant, slot.rightSlot?.occupant].filter(Boolean);
@@ -246,7 +279,7 @@ export class GameManager {
 
     this.currentImpulseX = THREE.MathUtils.lerp(this.currentImpulseX, 0, dt * 4.5);
     this.subwayCar.update(dt, this.currentImpulseX);
-    this.platform.update(dt);
+    this.platform.update(dt, this.subwayCar.trainSpeed);
     this.scenery.update(dt, this.subwayCar.trainSpeed);
     this.sound.updateRailSound(dt, this.subwayCar.trainSpeed, this.scenery.currentZone);
     this._refreshUI(dt, rem);
@@ -256,6 +289,7 @@ export class GameManager {
     this.phaseElapsed += dt;
     const curStation = STATIONS[this.stationIndex];
     if (this.phase === PHASES.DRIVE) {
+      // 12 seconds before stop in 20s DRIVE phase (phaseElapsed >= 8.0s) -> triggers 3-stage alighting tells vs fake yawn bait!
       if (!this.tellsTriggered && this.phaseElapsed >= 8.0) { this.tellsTriggered = true; this.botAI.triggerAlightTells(this.passengers); }
       if (rem <= 0) this._enterPhase(PHASES.BRAKE);
     } else if (this.phase === PHASES.BRAKE) {
@@ -307,6 +341,5 @@ export class GameManager {
     });
     this.ui.updatePlayerHUD(this.player, this.phase === PHASES.BRAKE);
     this.ui.update3DOverlays(this.crushManager.getActiveTowers(), this.subwayCar.doorPositions, this.phase, rem);
-    this.ui.updateFloatingBubbles(dt);
   }
 }

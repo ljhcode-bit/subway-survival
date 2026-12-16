@@ -8,21 +8,21 @@ const glbCache = new Map();
 const sharedClips = new Map();
 
 export const PED_MANIFEST = [
-  { id: 'ped_01', file: 'peds/ped_01.glb', gender: 'M', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.74 },
-  { id: 'ped_02', file: 'peds/ped_02.glb', gender: 'F', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.65 },
-  { id: 'ped_03', file: 'peds/ped_03.glb', gender: 'M', role: 'elder',   trait: TRAIT_TYPES.ELDER,  h: 1.64 },
+  { id: 'ped_01', file: 'peds/ped_01.glb', gender: 'M', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.74, core: true },
+  { id: 'ped_02', file: 'peds/ped_02.glb', gender: 'F', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.65, core: true },
+  { id: 'ped_03', file: 'peds/ped_03.glb', gender: 'M', role: 'elder',   trait: TRAIT_TYPES.ELDER,  h: 1.64, core: true },
   { id: 'ped_04', file: 'peds/ped_04.glb', gender: 'F', role: 'elder',   trait: TRAIT_TYPES.ELDER,  h: 1.56 },
-  { id: 'ped_05', file: 'peds/ped_05.glb', gender: 'M', role: 'gym',     trait: TRAIT_TYPES.GYMBRO, h: 1.85 },
+  { id: 'ped_05', file: 'peds/ped_05.glb', gender: 'M', role: 'gym',     trait: TRAIT_TYPES.GYMBRO, h: 1.85, core: true },
   { id: 'ped_06', file: 'peds/ped_06.glb', gender: 'M', role: 'student', trait: TRAIT_TYPES.OFFICE, h: 1.77 },
-  { id: 'ped_07', file: 'peds/ped_07.glb', gender: 'M', role: 'dev',     trait: TRAIT_TYPES.OFFICE, h: 1.73 },
-  { id: 'ped_08', file: 'peds/ped_08.glb', gender: 'M', role: 'drunk',   trait: TRAIT_TYPES.DRUNK,  h: 1.71 },
+  { id: 'ped_07', file: 'peds/ped_07.glb', gender: 'M', role: 'dev',     trait: TRAIT_TYPES.OFFICE, h: 1.73, core: true },
+  { id: 'ped_08', file: 'peds/ped_08.glb', gender: 'M', role: 'drunk',   trait: TRAIT_TYPES.DRUNK,  h: 1.71, core: true },
   { id: 'ped_09', file: 'peds/ped_09.glb', gender: 'F', role: 'hipster', trait: TRAIT_TYPES.OFFICE, h: 1.67 },
   { id: 'ped_10', file: 'peds/ped_10.glb', gender: 'M', role: 'hipster', trait: TRAIT_TYPES.IDOL,   h: 1.81 },
   { id: 'ped_11', file: 'peds/ped_11.glb', gender: 'F', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.69 },
   { id: 'ped_12', file: 'peds/ped_12.glb', gender: 'M', role: 'dev',     trait: TRAIT_TYPES.OFFICE, h: 1.74 },
   { id: 'ped_13', file: 'peds/ped_13.glb', gender: 'M', role: 'student', trait: TRAIT_TYPES.OFFICE, h: 1.72 },
   { id: 'ped_14', file: 'peds/ped_14.glb', gender: 'M', role: 'idol',    trait: TRAIT_TYPES.IDOL,   h: 1.84 },
-  { id: 'ped_15', file: 'peds/ped_15.glb', gender: 'F', role: 'idol',    trait: TRAIT_TYPES.IDOL,   h: 1.68 },
+  { id: 'ped_15', file: 'peds/ped_15.glb', gender: 'F', role: 'idol',    trait: TRAIT_TYPES.IDOL,   h: 1.68, core: true },
   { id: 'ped_16', file: 'peds/ped_16.glb', gender: 'F', role: 'elder',   trait: TRAIT_TYPES.ELDER,  h: 1.61 },
   { id: 'ped_17', file: 'peds/ped_17.glb', gender: 'M', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.76 },
   { id: 'ped_18', file: 'peds/ped_18.glb', gender: 'M', role: 'elder',   trait: TRAIT_TYPES.ELDER,  h: 1.67 },
@@ -31,7 +31,6 @@ export const PED_MANIFEST = [
 ];
 
 const PROP_GLBS = ['seat_bench.glb', 'hand_strap.glb', 'suitcase.glb', 'cart.glb'];
-// Exclude Head/Neck tracks from shared clips so per-ped Meshy Head bind rolls (e.g. ped_05, ped_14) never twist!
 const HEAD_TRACK_BLOCKLIST = new Set([
   'mixamorigHead',
   'mixamorigNeck',
@@ -43,7 +42,8 @@ const HEAD_TRACK_BLOCKLIST = new Set([
 let deckPool = [];
 
 export function resetUniqueCommuterDeck() {
-  deckPool = [...PED_MANIFEST];
+  const loaded = PED_MANIFEST.filter((p) => glbCache.has(p.file));
+  deckPool = [...(loaded.length > 0 ? loaded : PED_MANIFEST)];
   for (let i = deckPool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [deckPool[i], deckPool[j]] = [deckPool[j], deckPool[i]];
@@ -78,9 +78,42 @@ function optimizeMaterialVRAM(mat) {
   downsample(mat.metalnessMap, 256);
 }
 
-export async function preloadCharacterModels(onProgress = null) {
+function loadSingleGLB(baseUrl, file) {
+  if (glbCache.has(file)) return Promise.resolve(glbCache.get(file).scene);
+  return new Promise((resolve) => {
+    loader.load(
+      `${baseUrl}models/${file}`,
+      (gltf) => {
+        gltf.scene.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(gltf.scene);
+        gltf.scene.traverse((c) => {
+          if (c.isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+            c.frustumCulled = false;
+            if (c.material) {
+              c.material.envMapIntensity = 0.65;
+              optimizeMaterialVRAM(c.material);
+            }
+          }
+        });
+        glbCache.set(file, { scene: gltf.scene, animations: gltf.animations || [], rawBox });
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => {
+        console.error('Missing authentic GLB:', file, err);
+        resolve(null);
+      }
+    );
+  });
+}
+
+// Fast 2~3s Progressive Entry: Preloads 8 Core Peds + 4 Props immediately, then streams remaining 12 Peds silently in background!
+export async function preloadCharacterModels(onProgress = null, onLatePedLoaded = null) {
   const baseUrl = import.meta.env.BASE_URL || './';
-  const allFiles = [...PED_MANIFEST.map((p) => p.file), ...PROP_GLBS];
+  const coreFiles = [...PROP_GLBS, ...PED_MANIFEST.filter((p) => p.core).map((p) => p.file)];
+  const extraPeds = PED_MANIFEST.filter((p) => !p.core);
 
   const clipsPromise = fetch(`${baseUrl}models/peds/anims/shared_clips.json`)
     .then((r) => r.json())
@@ -102,47 +135,27 @@ export async function preloadCharacterModels(onProgress = null) {
 
   let cursor = 0;
   let doneCount = 0;
-  const loadOne = (file) =>
-    new Promise((resolve) => {
-      loader.load(
-        `${baseUrl}models/${file}`,
-        (gltf) => {
-          gltf.scene.updateMatrixWorld(true);
-          const rawBox = new THREE.Box3().setFromObject(gltf.scene);
-          gltf.scene.traverse((c) => {
-            if (c.isMesh) {
-              c.castShadow = true;
-              c.receiveShadow = true;
-              c.frustumCulled = false;
-              if (c.material) {
-                c.material.envMapIntensity = 0.65;
-                optimizeMaterialVRAM(c.material);
-              }
-            }
-          });
-          glbCache.set(file, { scene: gltf.scene, animations: gltf.animations || [], rawBox });
-          doneCount++;
-          onProgress?.(doneCount, allFiles.length);
-          resolve(gltf.scene);
-        },
-        undefined,
-        (err) => {
-          console.error('Missing authentic GLB:', file, err);
-          doneCount++;
-          onProgress?.(doneCount, allFiles.length);
-          resolve(null);
-        }
-      );
-    });
-
-  const workers = Array.from({ length: 6 }, async () => {
-    while (cursor < allFiles.length) {
-      const f = allFiles[cursor++];
-      await loadOne(f);
+  const workers = Array.from({ length: 8 }, async () => {
+    while (cursor < coreFiles.length) {
+      const f = coreFiles[cursor++];
+      await loadSingleGLB(baseUrl, f);
+      doneCount++;
+      onProgress?.(doneCount, coreFiles.length);
     }
   });
 
   await Promise.all([clipsPromise, ...workers]);
+
+  // Background stream remaining 13 peds (4 workers so all 20 unique peds appear within seconds!)
+  let bgCursor = 0;
+  Array.from({ length: 4 }, async () => {
+    while (bgCursor < extraPeds.length) {
+      const meta = extraPeds[bgCursor++];
+      await loadSingleGLB(baseUrl, meta.file);
+      const consumed = onLatePedLoaded ? Boolean(onLatePedLoaded(meta)) : false;
+      if (!consumed) deckPool.push(meta);
+    }
+  });
 }
 
 export function clonePropGLB(filename) {
@@ -152,8 +165,13 @@ export function clonePropGLB(filename) {
 
 function drawUniquePedMeta(trait, customPersona) {
   if (!deckPool.length) resetUniqueCommuterDeck();
-  let idx = customPersona ? deckPool.findIndex((p) => p.role === customPersona) : -1;
-  if (idx === -1) idx = deckPool.findIndex((p) => p.trait === trait.id);
+  let idx = customPersona ? deckPool.findIndex((p) => p.role === customPersona && glbCache.has(p.file)) : -1;
+  if (idx === -1) idx = deckPool.findIndex((p) => p.trait === trait.id && glbCache.has(p.file));
+  if (idx === -1) idx = deckPool.findIndex((p) => glbCache.has(p.file));
+  if (idx === -1) {
+    resetUniqueCommuterDeck();
+    idx = deckPool.findIndex((p) => glbCache.has(p.file));
+  }
   if (idx === -1) idx = 0;
   return deckPool.splice(idx, 1)[0];
 }
@@ -176,7 +194,7 @@ function discoverClipByKeyword(clips, regex) {
   return clips.find((c) => regex.test(c.name || '')) || null;
 }
 
-function instantiateNormalizedPed(meta) {
+export function instantiatePedByMeta(meta) {
   const entry = glbCache.get(meta.file);
   const container = new THREE.Group();
   if (!entry) return { container, root: null, mixer: null, actions: {}, bones: {}, hasDedicatedSitClip: false, scale: 1, worldHeight: meta.h };
@@ -189,7 +207,6 @@ function instantiateNormalizedPed(meta) {
   root.position.y = -rawMinY * scale;
   container.add(root);
 
-  // Flexible bone discovery across Mixamo / generic humanoid rigs
   const bones = {
     hips: findBoneFlexible(root, [/hips$/i, /pelvis/i]),
     spine: findBoneFlexible(root, [/spine$/i]),
@@ -202,33 +219,45 @@ function instantiateNormalizedPed(meta) {
     upLegR: findBoneFlexible(root, [/rightupleg/i, /thigh.*r/i, /upleg.*r/i]),
     legR: findBoneFlexible(root, [/rightleg$/i, /calf.*r/i, /shin.*r/i]),
     footR: findBoneFlexible(root, [/righttoe_end/i, /righttoebase/i, /rightfoot/i]),
+    leftArm: findBoneFlexible(root, [/leftarm$/i, /upperarm.*l/i]),
+    leftForeArm: findBoneFlexible(root, [/leftforearm$/i, /forearm.*l/i]),
+    rightArm: findBoneFlexible(root, [/rightarm$/i, /upperarm.*r/i]),
+    rightForeArm: findBoneFlexible(root, [/rightforearm$/i, /forearm.*r/i]),
     rightHand: findBoneFlexible(root, [/righthand$/i, /hand.*r/i]),
   };
-  for (const key of ['spine', 'spine2', 'neck', 'head', 'upLegL', 'upLegR', 'legL', 'legR']) {
-    if (bones[key]) bones[key].userData.bindQuat = bones[key].quaternion.clone();
+  for (const key of ['hips', 'spine', 'spine2', 'neck', 'head', 'upLegL', 'upLegR', 'legL', 'legR', 'leftArm', 'leftForeArm', 'rightArm', 'rightForeArm']) {
+    if (bones[key]) {
+      bones[key].userData.bindQuat = bones[key].quaternion.clone();
+      bones[key].userData.bindPos = bones[key].position.clone();
+    }
   }
 
   const mixer = new THREE.AnimationMixer(root);
   const actions = {};
   const nativeClips = entry.animations || [];
 
-  // 1. Auto-discover clips in GLB animations array by keyword (`sit`, `seat`, `crouch`, `idle`, `walk`, `run`), with shared Meshy clip fallback
   const nativeIdle = discoverClipByKeyword(nativeClips, /idle|wait|stand/i) || nativeClips[0] || null;
-  const nativeSit = discoverClipByKeyword(nativeClips, /sit|seat|crouch/i);
-  const nativeWalk = discoverClipByKeyword(nativeClips, /walk|move/i);
-  const nativeRun = discoverClipByKeyword(nativeClips, /run|sprint/i);
+  // IMPORTANT: Exclude Armature / Armature.001 (which matches "seat" substring? No, check explicit word boundary!)
+  const nativeSit = discoverClipByKeyword(nativeClips, /\b(sit|sitting|seated|crouch)\b/i);
+  const nativeWalk = discoverClipByKeyword(nativeClips, /\b(walk|walking)\b/i);
+  const nativeRun = discoverClipByKeyword(nativeClips, /\b(run|running|sprint)\b/i);
 
   if (nativeIdle) actions.Idle = mixer.clipAction(nativeIdle);
   const sitClip = nativeSit || sharedClips.get('SitMale') || null;
-  if (sitClip) actions.Sit = mixer.clipAction(sitClip);
+  if (sitClip && sitClip !== nativeIdle) actions.Sit = mixer.clipAction(sitClip);
   if (sharedClips.has('SitDoze')) actions.SitDoze = mixer.clipAction(sharedClips.get('SitDoze'));
-  if (nativeWalk || sharedClips.has('Walk')) actions.Walk = mixer.clipAction(nativeWalk || sharedClips.get('Walk'));
-  if (nativeRun || sharedClips.has('Run')) actions.Run = mixer.clipAction(nativeRun || sharedClips.get('Run'));
+  const walkClip = nativeWalk || sharedClips.get('Walk');
+  if (walkClip && walkClip !== nativeIdle) actions.Walk = mixer.clipAction(walkClip);
+  const runClip = nativeRun || sharedClips.get('Run');
+  if (runClip && runClip !== nativeIdle) actions.Run = mixer.clipAction(runClip);
 
   if (actions.Idle) {
     actions.Idle.play();
     mixer.update(0.05);
     root.updateMatrixWorld(true);
+    if (bones.hips) {
+      bones.hips.userData.standingHipY = bones.hips.position.y;
+    }
   }
 
   return { container, root, mixer, actions, bones, hasDedicatedSitClip: Boolean(sitClip), scale, worldHeight: meta.h };
@@ -236,7 +265,7 @@ function instantiateNormalizedPed(meta) {
 
 export function createCharacterVisual(trait, customPersona = null) {
   const meta = drawUniquePedMeta(trait, customPersona);
-  const built = instantiateNormalizedPed(meta);
+  const built = instantiatePedByMeta(meta);
   return {
     container: built.container,
     mixer: built.mixer,
@@ -253,6 +282,6 @@ export function createCharacterVisual(trait, customPersona = null) {
 }
 
 export function createPortraitClone(pedId) {
-  const meta = PED_MANIFEST.find((p) => p.id === pedId) || PED_MANIFEST[0];
-  return instantiateNormalizedPed(meta);
+  const meta = PED_MANIFEST.find((p) => p.id === pedId && glbCache.has(p.file)) || PED_MANIFEST.find((p) => glbCache.has(p.file)) || PED_MANIFEST[0];
+  return instantiatePedByMeta(meta);
 }

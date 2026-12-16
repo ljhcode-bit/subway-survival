@@ -12,7 +12,8 @@ export class BotAI {
    */
   assignStationAlighters(passengers, stationCfg) {
     for (const p of passengers) {
-      p.willAlightReal = p.willAlightFake = p.isShowingTell = false;
+      p.willAlightReal = p.willAlightLate = p.willAlightFake = p.isShowingTell = p.isPanickedExit = false;
+      p.tellElapsed = 0;
     }
     const seatedNPCs = passengers.filter((p) => p.seatSlot && !p.isCompetitor && !p.isEliminated);
     if (!seatedNPCs.length) return;
@@ -25,12 +26,15 @@ export class BotAI {
       }))
       .sort((a, b) => b.w - a.w);
 
-    const realCount = Math.min(scored.length, 3);
-    for (let i = 0; i < realCount; i++) scored[i].p.willAlightReal = true;
+    const earlyRealCount = Math.min(scored.length, 2);
+    for (let i = 0; i < earlyRealCount; i++) scored[i].p.willAlightReal = true;
 
-    const remain = scored.slice(realCount);
-    const fakeCount = Math.min(remain.length, 1); // ~25% fake baiter (3 real : 1 fake)
-    for (let i = 0; i < fakeCount; i++) remain[i].p.willAlightFake = true;
+    const afterEarly = scored.slice(earlyRealCount);
+    for (let k = 0; k < afterEarly.length; k++) {
+      // Reserve at least 1 Late-Alighter who stares at phone until door-closing countdown (<= 3.8s)!
+      if (k === 0) afterEarly[k].p.willAlightLate = true;
+      else if (k === 1) afterEarly[k].p.willAlightFake = true;
+    }
   }
 
   triggerAlightTells(passengers) {
@@ -54,18 +58,47 @@ export class BotAI {
   }
 
   update(dt, phase, phaseElapsed, phaseRemaining, subwayCar, platform, passengers) {
+    // Late-Alighter Door-Closing Urgency: oblivious commuter bolts up in panic at <= 3.8s before doors close!
+    if (phase === PHASES.STOP && phaseRemaining <= 3.8) {
+      let triggeredAny = false;
+      for (const p of passengers) {
+        if (p.seatSlot && p.willAlightLate && !p.isEliminated) {
+          p.willAlightLate = p.isShowingTell = false;
+          p.isPanickedExit = true;
+          p.standUp(0.72, 2.5);
+          p.isExitingTrain = true;
+          this.gm.vfx.spawnSteamBurst(p.position);
+          triggeredAny = true;
+        }
+      }
+      // Fallback if original late-alighter was pushed up earlier by a rival's cough/gas skill: pick 1 remaining seated NPC!
+      if (!triggeredAny && !this._stationLateTriggered) {
+        const backup = passengers.find((p) => p.seatSlot && !p.isCompetitor && !p.isEliminated && !p.onPlatformBench);
+        if (backup) {
+          backup.isPanickedExit = true;
+          backup.standUp(0.72, 2.5);
+          backup.isExitingTrain = true;
+          this.gm.vfx.spawnSteamBurst(backup.position);
+        }
+      }
+      this._stationLateTriggered = true;
+    } else if (phase === PHASES.DRIVE) {
+      this._stationLateTriggered = false;
+    }
+
     for (const bot of passengers) {
       if (bot.isPlayer || bot.isEliminated || bot.inCrushTower || bot.hasTransferred) continue;
+      const bid = bot.id || 'b';
 
-      // Station 4 Seongsu Special Island-Platform Transfer Rush (12s)!
+      // Station 4 Seongsu Special Island-Platform Transfer Rush (12s) — strictly aisle-first, never cutting across benches!
       if (phase === PHASES.TRANSFER) {
         if (bot.seatSlot) bot.standUp(0.6, 1.8);
         const door = bot.position.x < 0 ? subwayCar.doorPositions[0] : subwayCar.doorPositions[1];
-        if (bot.position.z > -2.3 && Math.abs(bot.position.x - door.x) > 0.6) {
-          this._steerTowards(bot, door.x, -1.0, dt, 1.1);
+        if (bot.position.z > -2.1 && Math.abs(bot.position.x - door.x) > 0.46) {
+          this._steerTowards(bot, door.x, -0.35, dt, 1.14);
         } else {
-          this._steerTowards(bot, door.x, -5.45, dt, 1.12, true);
-          if (bot.position.z <= -5.05) {
+          this._steerTowards(bot, door.x, -5.45, dt, 1.16);
+          if (bot.position.z <= -5.02) {
             bot.hasTransferred = true;
             bot.mesh.visible = false;
           }
@@ -81,7 +114,7 @@ export class BotAI {
       if (!bot.isCompetitor) {
         if (!bot.seatSlot) {
           if (phase === PHASES.STOP) bot.isExitingTrain = true;
-          else this._steerTowards(bot, ((bot.id.charCodeAt(bot.id.length - 1) % 5) - 2) * 1.1, 0, dt, 0.72);
+          else this._steerTowards(bot, ((bid.charCodeAt(bid.length - 1) % 5) - 2) * 1.1, 0, dt, 0.72);
         }
         continue;
       }
@@ -92,10 +125,14 @@ export class BotAI {
 
   _updateExit(dt, bot, subwayCar) {
     const door = bot.position.x < 0 ? subwayCar.doorPositions[0] : subwayCar.doorPositions[1];
-    this._steerTowards(bot, door.x, door.z - 1.1, dt, bot.isExhausted ? 0.55 : 1.05, true);
-    if (bot.position.z < -3.2) {
-      bot.isEliminated = true;
-      bot.mesh.visible = false;
+    const spdRatio = bot.isPanickedExit ? 1.38 : bot.isExhausted ? 0.55 : 1.08;
+    if (bot.position.z > -2.1 && Math.abs(bot.position.x - door.x) > 0.46) {
+      this._steerTowards(bot, door.x, -0.35, dt, spdRatio);
+    } else {
+      this._steerTowards(bot, door.x, -3.45, dt, spdRatio);
+    }
+    if (bot.position.z <= -3.02) {
+      this.gm.onPassengerExitedToPlatform(bot);
     }
   }
 
@@ -129,7 +166,8 @@ export class BotAI {
     const emptySeat = this._findBestSeat(bot, subwayCar, true);
     const distEmpty = emptySeat ? bot.position.distanceTo(emptySeat.standFrontPos) : Infinity;
 
-    if (phase === PHASES.BRAKE && distEmpty > 1.15 && (bot.id.charCodeAt(0) % 10) < 7 && bot.stunTimer <= 0) {
+    const bid = bot.id || 'b';
+    if (phase === PHASES.BRAKE && distEmpty > 1.15 && (bid.charCodeAt(0) % 10) < 7 && bot.stunTimer <= 0) {
       bot.isHoldingStrap = true;
       return;
     }
@@ -199,13 +237,13 @@ export class BotAI {
       if (occ.isShowingTell || occ.fakeBaitTimer > 0) score += 22.0;
       if ([slot.leftSlot?.occupant, slot.rightSlot?.occupant].some((n) => n?.trait.id === TRAIT_TYPES.IDOL)) score += 14.0;
       if (bot.trait.id === TRAIT_TYPES.ELDER && occ.trait.id !== TRAIT_TYPES.ELDER) score += slot.isPriority ? 18.0 : 9.0;
-      score += ((bot.id.charCodeAt(0) + slot.index * 7) % 5) * 0.6;
+      score += (((bot.id || 'b').charCodeAt(0) + slot.index * 7) % 5) * 0.6;
       if (score > bestScore) [bestScore, best] = [score, slot];
     }
     return best;
   }
 
-  _steerTowards(bot, tx, tz, dt, ratio = 1.0, ignoreBounds = false) {
+  _steerTowards(bot, tx, tz, dt, ratio = 1.0) {
     const [dx, dz] = [tx - bot.position.x, tz - bot.position.z];
     const dist = Math.hypot(dx, dz);
     if (dist < 0.08) return;
@@ -213,6 +251,5 @@ export class BotAI {
     bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, (dx / dist) * spd, dt * 16);
     bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, (dz / dist) * spd, dt * 16);
     bot.facingAngle = Math.atan2(dx / dist, dz / dist);
-    if (ignoreBounds) { bot.position.x += bot.velocity.x * dt; bot.position.z += bot.velocity.z * dt; }
   }
 }
