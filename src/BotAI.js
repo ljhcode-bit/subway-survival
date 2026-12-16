@@ -46,13 +46,14 @@ export class BotAI {
   // Zero speech bubbles on alight/fake: players deduce purely from 512px facial expression (O_O vs yawn) & bag hugging!
   triggerStopPhaseAlight(passengers) {
     for (const p of passengers) {
-      if (!p.seatSlot) continue;
-      if (p.willAlightReal) {
-        p.willAlightReal = p.isShowingTell = false;
-        p.standUp(0.68, 1.4);
-        p.isExitingTrain = true;
-      } else if (p.willAlightFake) {
-        p.willAlightFake = p.isShowingTell = false;
+      if (p.seatSlot) {
+        if (p.willAlightReal) {
+          p.willAlightReal = p.isShowingTell = false;
+          p.isExitingTrain = true;
+          p.standUp(0.74, 1.4, true);
+        } else if (p.willAlightFake) {
+          p.willAlightFake = p.isShowingTell = false;
+        }
       }
     }
   }
@@ -65,8 +66,8 @@ export class BotAI {
         if (p.seatSlot && p.willAlightLate && !p.isEliminated) {
           p.willAlightLate = p.isShowingTell = false;
           p.isPanickedExit = true;
-          p.standUp(0.72, 2.5);
           p.isExitingTrain = true;
+          p.standUp(0.76, 2.2, true);
           this.gm.vfx.spawnSteamBurst(p.position);
           triggeredAny = true;
         }
@@ -76,8 +77,8 @@ export class BotAI {
         const backup = passengers.find((p) => p.seatSlot && !p.isCompetitor && !p.isEliminated && !p.onPlatformBench);
         if (backup) {
           backup.isPanickedExit = true;
-          backup.standUp(0.72, 2.5);
           backup.isExitingTrain = true;
+          backup.standUp(0.76, 2.2, true);
           this.gm.vfx.spawnSteamBurst(backup.position);
         }
       }
@@ -92,7 +93,7 @@ export class BotAI {
 
       // Station 4 Seongsu Special Island-Platform Transfer Rush (12s) — strictly aisle-first, never cutting across benches!
       if (phase === PHASES.TRANSFER) {
-        if (bot.seatSlot) bot.standUp(0.6, 1.8);
+        if (bot.seatSlot) bot.standUp(0.68, 1.8, true);
         const door = bot.position.x < 0 ? subwayCar.doorPositions[0] : subwayCar.doorPositions[1];
         if (bot.position.z > -2.1 && Math.abs(bot.position.x - door.x) > 0.46) {
           this._steerTowards(bot, door.x, -0.35, dt, 1.14);
@@ -139,7 +140,7 @@ export class BotAI {
   _updateCompetitor(dt, bot, phase, phaseElapsed, phaseRemaining, subwayCar, platform, passengers) {
     if (bot.onPlatformBench || bot.position.z < -1.5) {
       if (phase !== PHASES.STOP || phaseRemaining < 3.2 || bot.stamina >= 94) {
-        if (bot.seatSlot) bot.standUp(0.55, 2.0);
+        if (bot.seatSlot) bot.standUp(0.62, 1.8, true);
         const door = bot.position.x < 0 ? subwayCar.doorPositions[0] : subwayCar.doorPositions[1];
         if (Math.abs(bot.position.x - door.x) > 0.55) this._steerTowards(bot, door.x, -2.85, dt, 1.15);
         else this._steerTowards(bot, door.x * 0.7, 0.1, dt, 1.18);
@@ -155,7 +156,8 @@ export class BotAI {
 
     if (bot.seatSlot) {
       bot.isHoldingStrap = false;
-      if (bot.numbness > 85 || bot.stress > 86) { bot.standUp(0.68, 1.6); return; }
+      bot.velocity.set(0, 0, 0);
+      if ((bot.numbness > 85 || bot.stress > 86) && bot.stateCooldown <= 0) { bot.standUp(0.74, 1.6); return; }
       if (bot.skillCooldownTimer <= 0 && Math.random() < dt * 0.35) {
         if (bot.trait.id === TRAIT_TYPES.OFFICE && phase === PHASES.DRIVE && phaseElapsed > 8) this.gm.useCharacterSkill(bot);
         else if (bot.trait.id === TRAIT_TYPES.DRUNK && (bot.seatSlot.leftSlot?.occupant || bot.seatSlot.rightSlot?.occupant)) this.gm.useCharacterSkill(bot);
@@ -248,12 +250,23 @@ export class BotAI {
   }
 
   _steerTowards(bot, tx, tz, dt, ratio = 1.0) {
+    if (bot.state === 'SITTING' || bot.seatSlot) return;
     const [dx, dz] = [tx - bot.position.x, tz - bot.position.z];
     const dist = Math.hypot(dx, dz);
-    if (dist < 0.08) return;
-    const spd = bot.trait.speed * ratio * (bot.charmSlowTimer > 0 ? 0.35 : 1.0);
-    bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, (dx / dist) * spd, dt * 16);
-    bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, (dz / dist) * spd, dt * 16);
-    bot.facingAngle = Math.atan2(dx / dist, dz / dist);
+    if (dist < 0.24) {
+      // Smooth deadzone arrival damping so standing bots come to a calm halt without oscillating!
+      bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, 0, dt * 10);
+      bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, 0, dt * 10);
+      return;
+    }
+    const arrivalScale = dist < 0.7 ? (dist - 0.16) / 0.54 : 1.0;
+    const spd = bot.trait.speed * ratio * arrivalScale * (bot.charmSlowTimer > 0 ? 0.35 : 1.0);
+    bot.velocity.x = THREE.MathUtils.lerp(bot.velocity.x, (dx / dist) * spd, dt * 8);
+    bot.velocity.z = THREE.MathUtils.lerp(bot.velocity.z, (dz / dist) * spd, dt * 8);
+    const targetYaw = Math.atan2(dx / dist, dz / dist);
+    let diff = targetYaw - bot.facingAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    bot.facingAngle += diff * Math.min(1, dt * 8.5);
   }
 }

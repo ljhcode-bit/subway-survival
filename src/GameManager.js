@@ -129,7 +129,7 @@ export class GameManager {
       this.subwayCar.trainSpeed = 0; this.subwayCar.setDoorsOpen(true);
       this.platform.arriveAtStation(curStation.name, true);
       this.sound.playDoorChime();
-      for (const p of this.passengers) { p.hasTransferred = false; if (p.seatSlot) p.standUp(0.65, 1.8); }
+      for (const p of this.passengers) { p.hasTransferred = false; if (p.seatSlot) p.standUp(0.7, 1.8, true); }
       this.vfx.spawnShockwave(this.player.position, 0xf59e0b, 4.5);
     } else if (newPhase === PHASES.STOP) {
       this.subwayCar.trainSpeed = 0; this.subwayCar.setDoorsOpen(true);
@@ -187,7 +187,7 @@ export class GameManager {
   _sweepExhausted() {
     for (const p of this.passengers) {
       if (p.isEliminated || !p.isCompetitor || (!p.isExhausted && p.stamina > 0)) continue;
-      if (p.seatSlot) p.standUp(0.65, 1.0);
+      if (p.seatSlot) p.standUp(0.7, 1.0, true);
       p.isExitingTrain = true; this.vfx.spawnSteamBurst(p.position);
       if (p.isPlayer) setTimeout(() => { if (!this.isGameOver && this.player?.isExitingTrain) { this.player.isEliminated = true; this._endGame(false, '다리 힘이 풀려 하차 인파에 휩쓸려 내렸습니다!'); } }, 1400);
     }
@@ -198,7 +198,7 @@ export class GameManager {
     const curUnblocked = this.subwayCar.getUnblockedSeatCount();
     if (curUnblocked > targetOpen) {
       for (const s of this.subwayCar.blockRandomSeats(curUnblocked - targetOpen)) {
-        if (s.occupant) { const v = s.occupant; v.standUp(0.72, 2.5); }
+        if (s.occupant) { const v = s.occupant; v.standUp(0.74, 2.2, true); }
       }
     }
     const freeSlots = this.subwayCar.seatSlots.filter((s) => s.available);
@@ -273,6 +273,11 @@ export class GameManager {
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.4);
     const rem = Math.max(0, this.phaseDuration - this.phaseElapsed);
     const doorsOpen = this.phase === PHASES.STOP || this.phase === PHASES.TRANSFER;
+    const cbs = {
+      onCramp: (p) => this.vfx.spawnSteamBurst(p.position),
+      onStressBurst: (p) => this.vfx.spawnSteamBurst(p.position),
+      onExhausted: (p) => { this.vfx.spawnSteamBurst(p.position); if (this.phase === PHASES.STOP) this._sweepExhausted(); },
+    };
 
     if (!this.isGameOver) {
       this._updatePhase(dt, rem);
@@ -283,12 +288,19 @@ export class GameManager {
       }
       this.crushManager.update(dt);
       this.botAI.update(dt, this.phase, this.phaseElapsed, rem, this.subwayCar, this.platform, this.passengers);
-      resolveAislePhysics(this.passengers, this.subwayCar.bounds, dt, doorsOpen, this.platform);
+
+      // [UNIFIED PIPELINE STEP 1] Determine state ONCE per frame (>=1.5s cooldown lock) & update gauges
+      for (const p of this.passengers) p.step1DetermineStateAndGauges(dt, cbs);
+
+      // [UNIFIED PIPELINE STEP 2] Movement & collision separation (SITTING completely excluded; WALKING/STANDING >=0.55m separation)
+      resolveAislePhysics(this.passengers, this.subwayCar.bounds, dt, doorsOpen);
       this.obstacles.update(dt, this.passengers, this.subwayCar.bounds, this.subwayCar.trainSpeed);
+    } else {
+      for (const p of this.passengers) p.step1DetermineStateAndGauges(dt, cbs);
     }
 
-    const cbs = { onCramp: (p) => this.vfx.spawnSteamBurst(p.position), onStressBurst: (p) => this.vfx.spawnSteamBurst(p.position), onExhausted: (p) => { this.vfx.spawnSteamBurst(p.position); if (this.phase === PHASES.STOP) this._sweepExhausted(); } };
-    for (const p of this.passengers) p.updateGaugesAndVisuals(dt, cbs);
+    // [UNIFIED PIPELINE STEPS 3 & 4] mixer.update(dt) ONCE -> immediate post-mixer pose calibration!
+    for (const p of this.passengers) p.step3And4UpdateMixerAndPose(dt);
     this.vfx.update(dt);
 
     this.currentImpulseX = THREE.MathUtils.lerp(this.currentImpulseX, 0, dt * 4.5);

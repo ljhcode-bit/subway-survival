@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TRAIT_TYPES } from './Config.js';
 
-const MIN_SEPARATION = 0.60; // Minimum >= 0.58m horizontal separation across ALL passengers so bodies NEVER overlap or stack!
+const MIN_SEPARATION = 0.58; // Minimum >= 0.55m horizontal separation across WALKING / STANDING / EXITING movers!
 
 function clampOutOfBenchBoxes(p, r) {
   // 1. Back bench row + tempered glass windscreens (X in [-4.05, +4.05], Z in [-2.45, -1.04])
@@ -31,11 +31,21 @@ function clampOutOfBenchBoxes(p, r) {
   }
 }
 
-export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, platform = null) {
-  // Include exiting passengers while inside cabin/doorway so NO passenger ever walks through benches or walls!
-  const activeMovers = passengers.filter((p) => !p.isEliminated && !p.seatSlot && !p.inCrushTower && p.mesh.visible);
-  const seated = passengers.filter((p) => !p.isEliminated && p.seatSlot && !p.onPlatformBench);
-  const damp = Math.exp(-5.5 * dt);
+export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false) {
+  // STEP 2 OF 4: Exclude SITTING passengers 100% from velocity, separation, and target movement!
+  for (const p of passengers) {
+    if (!p.isEliminated && p.state === 'SITTING' && p.seatSlot) {
+      const yaw = p.seatSlot.facingYaw ?? 0;
+      p.position.set(p.seatSlot.position.x, 0, p.seatSlot.position.z + Math.cos(yaw) * 0.11);
+      p.velocity.set(0, 0, 0);
+    }
+  }
+
+  const activeMovers = passengers.filter(
+    (p) => !p.isEliminated && p.state !== 'SITTING' && !p.seatSlot && !p.inCrushTower && p.mesh.visible
+  );
+  const seated = passengers.filter((p) => !p.isEliminated && p.state === 'SITTING' && p.seatSlot && !p.onPlatformBench);
+  const damp = Math.exp(-6.2 * dt);
 
   for (const p of activeMovers) {
     if (p.isHoldingStrap) {
@@ -48,8 +58,8 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, p
     }
   }
 
-  // 4-Iteration Horizontal Separation Force (>= 0.58m radius enforcement across ALL passengers — zero body merging!)
-  for (let iter = 0; iter < 4; iter++) {
+  // Smooth Over-Damped Position Separation (>= 0.58m, ZERO abrupt 0.9m/s velocity bounce spikes!)
+  for (let iter = 0; iter < 3; iter++) {
     for (let i = 0; i < activeMovers.length; i++) {
       const a = activeMovers[i];
       for (let j = i + 1; j < activeMovers.length; j++) {
@@ -57,46 +67,50 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, p
         const dx = b.position.x - a.position.x;
         const dz = b.position.z - a.position.z;
         const dist = Math.hypot(dx, dz);
-        const minD = Math.max(MIN_SEPARATION, a.collisionRadius + b.collisionRadius + 0.1);
+        const minD = Math.max(MIN_SEPARATION, a.collisionRadius + b.collisionRadius + 0.08);
         if (dist < minD) {
           const nx = dist > 0.001 ? dx / dist : 1;
           const nz = dist > 0.001 ? dz / dist : 0;
           const over = minD - dist;
-          const mA = a.trait.mass * (a.isHoldingStrap ? 3.5 : a.isPanickedExit ? 1.6 : 1);
-          const mB = b.trait.mass * (b.isHoldingStrap ? 3.5 : b.isPanickedExit ? 1.6 : 1);
+          const mA = a.trait.mass * (a.isHoldingStrap ? 3.5 : a.isPanickedExit ? 1.5 : 1);
+          const mB = b.trait.mass * (b.isHoldingStrap ? 3.5 : b.isPanickedExit ? 1.5 : 1);
           const rA = mB / (mA + mB);
           const rB = mA / (mA + mB);
-          a.position.x -= nx * over * rA;
-          a.position.z -= nz * over * rA;
-          b.position.x += nx * over * rB;
-          b.position.z += nz * over * rB;
+          a.position.x -= nx * over * rA * 0.85;
+          a.position.z -= nz * over * rA * 0.85;
+          b.position.x += nx * over * rB * 0.85;
+          b.position.z += nz * over * rB * 0.85;
 
-          const app = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz;
-          if (app > -0.2) {
-            const imp = Math.max(0, app) * 0.8 + 0.9;
-            if (!a.isHoldingStrap) { a.velocity.x -= nx * imp * rA; a.velocity.z -= nz * imp * rA; }
-            if (!b.isHoldingStrap) { b.velocity.x += nx * imp * rB; b.velocity.z += nz * imp * rB; }
+          // Cancel only inward closing velocity without injecting constant outward bounce jitter!
+          const closing = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz;
+          if (closing > 0) {
+            if (!a.isHoldingStrap) { a.velocity.x -= nx * closing * rA * 0.9; a.velocity.z -= nz * closing * rA * 0.9; }
+            if (!b.isHoldingStrap) { b.velocity.x += nx * closing * rB * 0.9; b.velocity.z += nz * closing * rB * 0.9; }
           }
         }
       }
 
-      // Repel standing walkers >= 0.72m from seated passengers so nobody EVER stands on top of a seated commuter!
+      // Smoothly keep standing movers >= 0.68m clear of seated passengers (seated passenger never moves!)
       for (const s of seated) {
         const dx = a.position.x - s.position.x;
         const dz = a.position.z - s.position.z;
         const dist = Math.hypot(dx, dz);
-        const minSeatD = 0.72;
+        const minSeatD = 0.68;
         if (dist < minSeatD) {
           const nx = dist > 0.001 ? dx / dist : 0;
           const nz = dist > 0.001 ? dz / dist : (s.position.z < 0 ? 1 : -1);
           const over = minSeatD - dist;
-          a.position.x += nx * over;
-          a.position.z += nz * over;
+          a.position.x += nx * over * 0.9;
+          a.position.z += nz * over * 0.9;
+          const intoSeat = a.velocity.x * nx + a.velocity.z * nz;
+          if (intoSeat < 0) {
+            a.velocity.x -= nx * intoSeat;
+            a.velocity.z -= nz * intoSeat;
+          }
         }
       }
     }
 
-    // Clamp inside valid central aisle / walls inside each iteration so wall-clamping never pushes two walkers back together!
     for (const p of activeMovers) {
       const r = Math.max(0.24, p.collisionRadius * 0.9);
       const inOpenDoorway =
@@ -187,12 +201,12 @@ export function executeTraitSkill(u, passengers, seatSlots, vfx, sound, addShake
     vfx?.spawnSonicWave(u.position, u.facingAngle);
     for (const s of seatSlots) {
       const t = s.occupant;
-      if (!t || t === u || t.inCrushTower || u.position.distanceTo(s.standFrontPos) >= 1.5) continue;
+      if (!t || t === u || t.inCrushTower || t.stateCooldown > 0 || u.position.distanceTo(s.standFrontPos) >= 1.5) continue;
       t.stress = Math.min(100, t.stress + (s.isPriority ? 95 : 75));
       if (!t.isCompetitor || t.stress >= 90) {
         t.stress = 20;
-        t.standUp(0.76, 2.5);
-        t.velocity.x = t.position.x >= u.position.x ? 2.5 : -2.5;
+        t.standUp(0.76, 2.4, true);
+        t.velocity.x = t.position.x >= u.position.x ? 2.2 : -2.2;
         vfx?.spawnSteamBurst(t.position);
       }
     }
@@ -205,7 +219,7 @@ export function executeTraitSkill(u, passengers, seatSlots, vfx, sound, addShake
       o.stamina = Math.max(0, o.stamina - 8);
       if (o.seatSlot && (!o.isCompetitor || o.stress >= 95)) {
         o.stress = 20;
-        o.standUp(0.74, 2.5);
+        o.standUp(0.74, 2.4, true);
         vfx?.spawnSteamBurst(o.position);
       }
     }

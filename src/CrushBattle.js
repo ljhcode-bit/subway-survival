@@ -191,7 +191,7 @@ export class CrushBattleManager {
     victim.squashRecoverTimer = 4.5;
     victim.stamina = 0;
     victim.isExhausted = true;
-    victim.standUp(0.88, 4.2);
+    victim.standUp(0.88, 3.8, true);
     this.vfx?.spawnShockwave(slot.position, 0xef4444, 5.2);
     this.vfx?.spawnSteamBurst(victim.position);
 
