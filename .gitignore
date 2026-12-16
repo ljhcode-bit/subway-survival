@@ -11,6 +11,10 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+*.blend1
+*.blend2
 
 # Editor directories and files
 .vscode/*
