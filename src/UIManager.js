@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { TRAIT_TYPES } from './Config.js';
+import { PHASES } from './Config.js';
+import { BOLT_SVG, WARN_SVG, ARROW_SVG, WIN_TROPHY_SVG, LOSE_TRAIN_SVG, drawClayPortrait } from './ClayPortrait.js';
 
 export class UIManager {
   constructor(camera) {
@@ -9,32 +10,37 @@ export class UIManager {
     this.floatingLayer = document.getElementById('floating-layer');
     this.vignetteOverlay = document.getElementById('vignette-overlay');
 
-    this.stationNameEl = document.getElementById('station-name');
+    this.routeLabelEl = document.getElementById('route-label');
+    this.phasePillEl = document.getElementById('phase-pill');
     this.survivorCountEl = document.getElementById('survivor-count');
     this.seatCountEl = document.getElementById('seat-count');
-    this.phaseTagEl = document.getElementById('led-phase-tag');
-    this.ledMessageEl = document.getElementById('led-message');
-    this.ledTimerEl = document.getElementById('led-timer');
+
     this.muteBtn = document.getElementById('mute-btn');
+    this.iconSoundOn = document.getElementById('icon-sound-on');
+    this.iconSoundOff = document.getElementById('icon-sound-off');
+    this.guideBtn = document.getElementById('guide-btn');
+    this.guideModal = document.getElementById('guide-modal');
+    this.closeGuideBtn = document.getElementById('close-guide-btn');
 
-    this.traitAvatarEl = document.getElementById('trait-avatar');
+    this.portraitCanvas = document.getElementById('portrait-canvas');
+    this.stateChipEl = document.getElementById('state-chip');
     this.traitNameEl = document.getElementById('trait-name');
-    this.traitDescEl = document.getElementById('trait-desc');
-    this.stateBadgeEl = document.getElementById('player-state-badge');
 
-    this.staminaValEl = document.getElementById('stamina-val');
     this.staminaBarEl = document.getElementById('stamina-bar');
-    this.numbnessValEl = document.getElementById('numbness-val');
+    this.staminaValEl = document.getElementById('stamina-val');
     this.numbnessBarEl = document.getElementById('numbness-bar');
-    this.stressValEl = document.getElementById('stress-val');
+    this.numbnessValEl = document.getElementById('numbness-val');
+    this.stressRowEl = document.getElementById('stress-row');
     this.stressBarEl = document.getElementById('stress-bar');
+    this.stressValEl = document.getElementById('stress-val');
 
-    this.skillNameEl = document.getElementById('skill-name');
-    this.skillDescEl = document.getElementById('skill-desc');
-    this.skillCooldownEl = document.getElementById('skill-cooldown');
+    this.skillReadyTag = document.getElementById('skill-ready-tag');
+    this.cdRingProg = document.getElementById('cd-ring-prog');
+    this.skillCdNum = document.getElementById('skill-cd-num');
+    this.skillLabel = document.getElementById('skill-label');
 
     this.modalEl = document.getElementById('result-modal');
-    this.modalIconEl = document.getElementById('modal-icon');
+    this.modalSvgWrap = document.getElementById('modal-svg-wrap');
     this.modalTitleEl = document.getElementById('modal-title');
     this.modalDescEl = document.getElementById('modal-desc');
     this.modalStatsEl = document.getElementById('modal-stats');
@@ -42,12 +48,21 @@ export class UIManager {
 
     this.activeBubbles = [];
     this.crushBars = new Map();
-    this.meTagEl = null;
+    this.doorWarnEls = [];
+    this.lastPortraitKey = '';
+
+    this.guideBtn?.addEventListener('click', () => this.toggleGuideModal());
+    this.closeGuideBtn?.addEventListener('click', () => this.guideModal.classList.add('hidden'));
   }
 
-  projectToScreen(worldPos, offsetY = 1.65) {
-    this.projVec.set(worldPos.x, worldPos.y + offsetY, worldPos.z);
-    this.projVec.project(this.camera);
+  toggleGuideModal() { this.guideModal?.classList.toggle('hidden'); }
+  setSoundIcon(muted) {
+    this.iconSoundOn?.classList.toggle('hidden', muted);
+    this.iconSoundOff?.classList.toggle('hidden', !muted);
+  }
+
+  projectToScreen(worldPos, offsetY = 1.6) {
+    this.projVec.set(worldPos.x, worldPos.y + offsetY, worldPos.z).project(this.camera);
     return {
       x: (this.projVec.x * 0.5 + 0.5) * window.innerWidth,
       y: (-this.projVec.y * 0.5 + 0.5) * window.innerHeight,
@@ -55,7 +70,7 @@ export class UIManager {
     };
   }
 
-  spawnFloatingText(passenger, text, style = 'normal', duration = 1.35) {
+  spawnFloatingText(passenger, text, style = 'normal', duration = 1.25) {
     if (!passenger || passenger.isEliminated) return;
     const el = document.createElement('div');
     el.className = `speech-bubble ${style}`;
@@ -64,158 +79,129 @@ export class UIManager {
     this.activeBubbles.push({ el, passenger, fixedPos: passenger.position.clone(), ttl: duration });
   }
 
-  // Sprint 1: Only render clean compact 'ME' indicator (no black competitor % tags!) + Sprint 4 Crush Battle gauges
-  updateOverlays(player, crushTowers = []) {
-    if (player && !player.isEliminated) {
-      if (!this.meTagEl) {
-        this.meTagEl = document.createElement('div');
-        this.meTagEl.className = 'competitor-marker is-player';
-        this.floatingLayer.appendChild(this.meTagEl);
-      }
-      const scr = this.projectToScreen(player.position, 1.52);
-      this.meTagEl.style.display = scr.visible ? 'block' : 'none';
-      this.meTagEl.style.left = `${scr.x}px`;
-      this.meTagEl.style.top = `${scr.y}px`;
-      this.meTagEl.textContent = `ME`;
-    } else if (this.meTagEl) {
-      this.meTagEl.style.display = 'none';
-    }
+  updateTopPill({ curName, nextName, phase, timer, survivorCount, openSeats }) {
+    this.routeLabelEl.innerHTML = `2호선 | ${curName} ${ARROW_SVG} ${nextName}`;
+    this.survivorCountEl.textContent = `생존: ${survivorCount}명`;
+    this.seatCountEl.textContent = `가용 좌석: ${openSeats}석`;
 
-    // Crush Battle Overhead Tug-of-War Bars
-    const activeSlots = new Set(crushTowers.map((t) => t.slot.index));
-    for (const [slotIdx, el] of this.crushBars.entries()) {
-      if (!activeSlots.has(slotIdx)) {
-        el.remove();
-        this.crushBars.delete(slotIdx);
-      }
+    const tStr = `${Math.max(0, timer).toFixed(1)}s`;
+    if (phase === PHASES.STOP) {
+      const urgent = timer <= 3.5;
+      this.phasePillEl.textContent = urgent ? `문 닫힘 ${tStr}!` : `정차 중 ${tStr}`;
+      this.phasePillEl.className = `phase-pill ${urgent ? 'stop-urgent' : 'stop'}`;
+    } else if (phase === PHASES.BRAKE) {
+      this.phasePillEl.textContent = `급정거 ${tStr}!`;
+      this.phasePillEl.className = 'phase-pill brake';
+    } else if (phase === PHASES.DEPART) {
+      this.phasePillEl.textContent = `출발 ${tStr}`;
+      this.phasePillEl.className = 'phase-pill stop';
+    } else {
+      this.phasePillEl.textContent = `주행 중 ${tStr}`;
+      this.phasePillEl.className = 'phase-pill drive';
     }
-
-    for (const t of crushTowers) {
-      let bar = this.crushBars.get(t.slot.index);
-      if (!bar) {
-        bar = document.createElement('div');
-        bar.className = 'crush-gauge-box';
-        bar.innerHTML = `<div class="crush-title">⚡ SPACE 연타! ⚡</div><div class="crush-track"><div class="crush-fill"></div></div>`;
-        this.floatingLayer.appendChild(bar);
-        this.crushBars.set(t.slot.index, bar);
-      }
-      const topY = 1.25 + t.members.length * 0.55;
-      const scr = this.projectToScreen(t.slot.position, topY);
-      bar.style.left = `${scr.x}px`;
-      bar.style.top = `${scr.y}px`;
-      const fill = bar.querySelector('.crush-fill');
-      fill.style.width = `${Math.round(t.gauge)}%`;
-    }
-  }
-
-  updateFloatingBubbles(dt) {
-    for (let i = this.activeBubbles.length - 1; i >= 0; i--) {
-      const b = this.activeBubbles[i];
-      b.ttl -= dt;
-      if (b.ttl <= 0) {
-        b.el.remove();
-        this.activeBubbles.splice(i, 1);
-        continue;
-      }
-      const pos = b.passenger && !b.passenger.isEliminated ? b.passenger.position : b.fixedPos;
-      const scr = this.projectToScreen(pos, 1.78);
-      b.el.style.left = `${scr.x}px`;
-      b.el.style.top = `${scr.y}px`;
-    }
-  }
-
-  updateLED({ stationText, survivorCount, availableSeats, phaseTag, phaseClass, message, isAlert, timer }) {
-    this.stationNameEl.textContent = stationText;
-    this.survivorCountEl.textContent = `생존 경쟁자: ${survivorCount}명`;
-    this.seatCountEl.textContent = `가용 좌석: ${availableSeats}석`;
-    this.phaseTagEl.textContent = phaseTag;
-    this.phaseTagEl.className = `phase-tag ${phaseClass || ''}`;
-    this.ledMessageEl.textContent = message;
-    this.ledMessageEl.className = `led-text ${isAlert ? 'alert' : ''}`;
-    this.ledTimerEl.textContent = `${Math.max(0, timer).toFixed(1)}s`;
   }
 
   updatePlayerHUD(player, isBrakeWarning = false) {
     if (!player) return;
     const t = player.trait;
-    this.traitAvatarEl.textContent = t.emoji;
     this.traitNameEl.textContent = t.name;
-    this.traitDescEl.textContent = t.desc;
 
-    if (player.inCrushTower) {
-      this.stateBadgeEl.textContent = '⚡ 압사 배틀 중!';
-      this.stateBadgeEl.className = 'state-badge stunned';
-    } else if (player.isExhausted) {
-      this.stateBadgeEl.textContent = '탈진 (주저앉음!)';
-      this.stateBadgeEl.className = 'state-badge exhausted';
-    } else if (player.stunTimer > 0) {
-      this.stateBadgeEl.textContent = `스턴 (${player.stunTimer.toFixed(1)}s)`;
-      this.stateBadgeEl.className = 'state-badge stunned';
-    } else if (player.seatSlot) {
-      this.stateBadgeEl.textContent = player.seatSlot.isPriority ? '노약자석 착석' : '일반석 착석';
-      this.stateBadgeEl.className = 'state-badge seated';
-    } else if (player.isHoldingStrap) {
-      this.stateBadgeEl.textContent = '손잡이 홀드 중';
-      this.stateBadgeEl.className = 'state-badge strap';
-    } else {
-      this.stateBadgeEl.textContent = '입석 이동 중';
-      this.stateBadgeEl.className = 'state-badge standing';
+    const [stam, numb, strs] = [Math.round(player.stamina), Math.round(player.numbness), Math.round(player.stress)];
+    const isPanic = stam <= 30 || strs >= 70 || player.inCrushTower || player.stunTimer > 0;
+    const pKey = `${t.id}_${isPanic ? 1 : 0}`;
+    if (pKey !== this.lastPortraitKey) {
+      this.lastPortraitKey = pKey;
+      drawClayPortrait(this.portraitCanvas, t, isPanic);
     }
 
-    const stam = Math.round(player.stamina);
-    const numb = Math.round(player.numbness);
-    const strs = Math.round(player.stress);
+    if (player.onPlatformBench) [this.stateChipEl.textContent, this.stateChipEl.className] = ['+FAST HEAL', 'state-chip heal'];
+    else if (player.inCrushTower) [this.stateChipEl.textContent, this.stateChipEl.className] = ['MASH!', 'state-chip danger'];
+    else if (player.seatSlot) [this.stateChipEl.textContent, this.stateChipEl.className] = ['SEATED', 'state-chip heal'];
+    else if (player.isHoldingStrap) [this.stateChipEl.textContent, this.stateChipEl.className] = ['HOLD', 'state-chip'];
+    else [this.stateChipEl.textContent, this.stateChipEl.className] = [isPanic ? 'DANGER' : 'STAND', `state-chip ${isPanic ? 'danger' : ''}`];
 
-    this.staminaValEl.textContent = `${stam}%`;
-    this.staminaBarEl.style.width = `${stam}%`;
-    this.staminaBarEl.className = `gauge-fill stamina-fill ${stam <= 30 ? 'low' : ''}`;
-    this.numbnessValEl.textContent = `${numb}%`;
-    this.numbnessBarEl.style.width = `${numb}%`;
-    this.stressValEl.textContent = `${strs}%`;
-    this.stressBarEl.style.width = `${strs}%`;
+    this.staminaBarEl.style.width = this.staminaValEl.textContent = `${stam}%`;
+    this.numbnessBarEl.style.width = this.numbnessValEl.textContent = `${numb}%`;
+    this.stressBarEl.style.width = this.stressValEl.textContent = `${strs}%`;
+    this.stressRowEl.classList.toggle('shake-danger', strs >= 70);
 
-    this.skillNameEl.textContent = t.skillName;
-    this.skillDescEl.textContent = t.skillDesc;
-    if (player.skillCooldownTimer <= 0.05) {
-      this.skillCooldownEl.textContent = 'READY';
-      this.skillCooldownEl.className = 'skill-cd ready';
+    this.skillLabel.innerHTML = `<kbd>E</kbd> ${t.skillName}`;
+    const cd = player.skillCooldownTimer;
+    if (cd <= 0.05) {
+      this.skillReadyTag.textContent = 'READY';
+      this.skillReadyTag.className = 'skill-ready-tag';
+      this.cdRingProg.style.strokeDashoffset = '0';
+      this.skillCdNum.classList.add('hidden');
     } else {
-      this.skillCooldownEl.textContent = `${player.skillCooldownTimer.toFixed(1)}s`;
-      this.skillCooldownEl.className = 'skill-cd';
+      this.skillReadyTag.textContent = 'COOL';
+      this.skillReadyTag.className = 'skill-ready-tag cooling';
+      this.cdRingProg.style.strokeDashoffset = `${(Math.min(1, cd / t.skillCooldown) * 194.8).toFixed(1)}`;
+      this.skillCdNum.textContent = cd.toFixed(1);
+      this.skillCdNum.classList.remove('hidden');
     }
 
-    let vig = '';
-    if (player.seatSlot) {
-      const neighbors = [player.seatSlot.leftSlot?.occupant, player.seatSlot.rightSlot?.occupant].filter(Boolean);
-      if (
-        (player.trait.id === TRAIT_TYPES.IDOL && neighbors.length > 0) ||
-        neighbors.some((n) => n.trait.id === TRAIT_TYPES.IDOL)
-      ) {
-        vig = 'vignette-pink';
-      } else if (neighbors.some((n) => n.trait.id === TRAIT_TYPES.DRUNK)) {
-        vig = 'vignette-stink';
+    this.vignetteOverlay.className = player.onPlatformBench
+      ? 'vignette-heal'
+      : isPanic
+        ? 'vignette-danger'
+        : isBrakeWarning && !player.seatSlot && !player.isHoldingStrap
+          ? 'vignette-brake'
+          : '';
+  }
+
+  update3DOverlays(crushTowers = [], doorPositions = [], phase = '', timer = 0) {
+    const activeIds = new Set(crushTowers.map((t) => t.slot.index));
+    for (const [id, el] of this.crushBars.entries()) if (!activeIds.has(id)) { el.remove(); this.crushBars.delete(id); }
+    for (const t of crushTowers) {
+      let bar = this.crushBars.get(t.slot.index);
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'crush-gauge-box';
+        bar.innerHTML = `<div class="crush-mash-pop">MASH!</div><div class="crush-title">${BOLT_SVG} [SPACE] 연타! ${BOLT_SVG}</div><div class="crush-track"><div class="crush-fill"></div></div>`;
+        this.floatingLayer.appendChild(bar);
+        this.crushBars.set(t.slot.index, bar);
       }
+      const scr = this.projectToScreen(t.slot.position, 1.35 + t.members.length * 0.46);
+      bar.style.left = `${scr.x}px`; bar.style.top = `${scr.y}px`;
+      bar.querySelector('.crush-fill').style.width = `${Math.round(t.gauge)}%`;
     }
-    if (player.stamina <= 25 || player.stress >= 78 || player.numbness >= 82 || player.inCrushTower) {
-      vig = 'vignette-danger';
-    } else if (!vig && isBrakeWarning && !player.seatSlot && !player.isHoldingStrap) {
-      vig = 'vignette-brake';
+
+    const showDoorWarn = phase === PHASES.STOP;
+    while (this.doorWarnEls.length < doorPositions.length) {
+      const el = document.createElement('div');
+      el.className = 'door-warn-pill hidden';
+      this.floatingLayer.appendChild(el);
+      this.doorWarnEls.push(el);
     }
-    this.vignetteOverlay.className = vig;
+    doorPositions.forEach((dPos, idx) => {
+      const el = this.doorWarnEls[idx];
+      if (!showDoorWarn) return el.classList.add('hidden');
+      const scr = this.projectToScreen(dPos, 2.55);
+      el.classList.toggle('hidden', !scr.visible);
+      el.style.left = `${scr.x}px`; el.style.top = `${scr.y}px`;
+      el.innerHTML = `${WARN_SVG} 문 닫힘 ${Math.max(0, timer).toFixed(1)}s!`;
+    });
+  }
+
+  updateFloatingBubbles(dt) {
+    for (let i = this.activeBubbles.length - 1; i >= 0; i--) {
+      const b = this.activeBubbles[i];
+      if ((b.ttl -= dt) <= 0) { b.el.remove(); this.activeBubbles.splice(i, 1); continue; }
+      const pos = b.passenger && !b.passenger.isEliminated ? b.passenger.position : b.fixedPos;
+      const scr = this.projectToScreen(pos, 1.55);
+      b.el.style.left = `${scr.x}px`; b.el.style.top = `${scr.y}px`;
+    }
   }
 
   showResultModal({ isWin, title, desc, statsText }) {
-    this.modalIconEl.textContent = isWin ? '🏆' : '🚇';
+    this.modalSvgWrap.innerHTML = isWin ? WIN_TROPHY_SVG : LOSE_TRAIN_SVG;
     this.modalTitleEl.textContent = title;
     this.modalDescEl.textContent = desc;
     this.modalStatsEl.textContent = statsText;
     this.modalEl.classList.remove('hidden');
   }
 
-  hideResultModal() {
-    this.modalEl.classList.add('hidden');
-  }
-
+  hideResultModal() { this.modalEl.classList.add('hidden'); }
   clearAllBubbles() {
     for (const b of this.activeBubbles) b.el.remove();
     this.activeBubbles = [];

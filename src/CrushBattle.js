@@ -157,12 +157,14 @@ export class CrushBattleManager {
         }
       }
 
-      // 3. Position stacking & intense vertical bounce visuals
+      // 3. Position stacking & hugging/thrashing bounce visuals
+      const yaw = t.slot.facingYaw ?? 0;
+      const dirZ = Math.cos(yaw);
       for (let k = 1; k < t.members.length; k++) {
         const rider = t.members[k];
         const bounce = Math.abs(Math.sin(t.bounceTime + k)) * 0.14;
-        rider.position.set(t.slot.position.x, k * 0.52 + bounce, t.slot.position.z + 0.12 + k * 0.05);
-        rider.facingAngle = 0;
+        rider.position.set(t.slot.position.x, k * 0.48 + bounce, t.slot.position.z + dirZ * (0.1 + k * 0.04));
+        rider.facingAngle = yaw + Math.sin(t.bounceTime * 1.4 + k) * 0.22;
       }
       defender.squashRatio = THREE.MathUtils.lerp(1.0, 0.55, t.gauge / 100);
 

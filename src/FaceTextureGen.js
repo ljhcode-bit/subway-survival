@@ -109,16 +109,20 @@ export function getFaceTexture(preset, skinIdx, isPanic = false) {
   });
 
   // 3. Eyes (Panic bulging pop-eyes vs normal/funny presets)
-  [-1, 1].forEach((d) => {
-    const ex = cx + d * eyeDX;
-    if (isPanic) {
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(ex, eyeY, 11.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#991b1b'; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath(); ctx.arc(ex + d * 1.5, eyeY, 3.5, 0, Math.PI * 2); ctx.fill();
-      return;
-    }
+  if (isPanic) {
+    // Comic >_< crying & sweating panic expression!
+    ctx.strokeStyle = '#111827'; ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - eyeDX - 9, eyeY - 7); ctx.lineTo(cx - eyeDX + 7, eyeY); ctx.lineTo(cx - eyeDX - 9, eyeY + 7);
+    ctx.moveTo(cx + eyeDX + 9, eyeY - 7); ctx.lineTo(cx + eyeDX - 7, eyeY); ctx.lineTo(cx + eyeDX + 9, eyeY + 7);
+    ctx.stroke();
+    // Flying tear drops
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.ellipse(cx - eyeDX - 14, eyeY + 8, 6, 3.5, -0.4, 0, Math.PI * 2);
+    ctx.ellipse(cx + eyeDX + 14, eyeY + 8, 6, 3.5, 0.4, 0, Math.PI * 2); ctx.fill();
+  } else {
+    [-1, 1].forEach((d) => {
+      const ex = cx + d * eyeDX;
 
     if (preset === 'smug_squint' || preset === 'drool_doze') {
       ctx.strokeStyle = '#111827'; ctx.lineWidth = 3.2;
@@ -139,14 +143,14 @@ export function getFaceTexture(preset, skinIdx, isPanic = false) {
       ctx.beginPath(); ctx.arc(ex + 2.2, py - 2.2, preset === 'idol_sparkle' ? 2.4 : 1.5, 0, Math.PI * 2); ctx.fill();
 
       if (preset === 'drunk_daze' || preset.startsWith('elder')) {
-        // Half-closed droopy eyelids
         ctx.fillStyle = skin.hex;
         ctx.fillRect(ex - 11, eyeY - 10, 22, 8);
         ctx.strokeStyle = '#374151'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(ex - 10, eyeY - 2); ctx.lineTo(ex + 10, eyeY - 1); ctx.stroke();
       }
     }
-  });
+    });
+  }
 
   // Reading glasses / thick nerd glasses painted + crisp rim
   if (preset === 'elder_glasses' || preset === 'nerd_thick') {

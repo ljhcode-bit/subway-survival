@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TRAIT_TYPES } from './Config.js';
 
-export function resolveAislePhysics(passengers, bounds, dt) {
+export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, platform = null) {
   const standing = passengers.filter((p) => !p.isEliminated && !p.seatSlot && !p.isExitingTrain && !p.inCrushTower);
   const damp = Math.exp(-5.5 * dt);
 
@@ -39,14 +39,8 @@ export function resolveAislePhysics(passengers, bounds, dt) {
           const app = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz;
           if (app > 0) {
             const imp = app * 0.85 + 1.1;
-            if (!a.isHoldingStrap) {
-              a.velocity.x -= nx * imp * rA;
-              a.velocity.z -= nz * imp * rA;
-            }
-            if (!b.isHoldingStrap) {
-              b.velocity.x += nx * imp * rB;
-              b.velocity.z += nz * imp * rB;
-            }
+            if (!a.isHoldingStrap) { a.velocity.x -= nx * imp * rA; a.velocity.z -= nz * imp * rA; }
+            if (!b.isHoldingStrap) { b.velocity.x += nx * imp * rB; b.velocity.z += nz * imp * rB; }
           }
         }
       }
@@ -54,15 +48,33 @@ export function resolveAislePhysics(passengers, bounds, dt) {
   }
 
   for (const p of standing) {
-    const r = p.collisionRadius * 0.85;
-    if (p.position.x < bounds.minX + r) {
-      p.position.x = bounds.minX + r;
-      p.velocity.x *= -0.35;
-    } else if (p.position.x > bounds.maxX - r) {
-      p.position.x = bounds.maxX - r;
-      p.velocity.x *= -0.35;
+    const r = p.collisionRadius * 0.82;
+    const isOutOnPlatform = p.position.z < bounds.minZ - 0.15;
+
+    if (!isOutOnPlatform) {
+      if (p.position.x < bounds.minX + r) { p.position.x = bounds.minX + r; p.velocity.x *= -0.35; }
+      else if (p.position.x > bounds.maxX - r) { p.position.x = bounds.maxX - r; p.velocity.x *= -0.35; }
+
+      // Back wall (-Z) has 2 open doorways when doorsOpen is true!
+      const inDoorGap = doorsOpen && platform && platform.isInsideDoorCorridor(p.position.x);
+      if (!inDoorGap && p.position.z < bounds.minZ + r) {
+        p.position.z = bounds.minZ + r;
+        p.velocity.z = Math.max(0, p.velocity.z);
+      }
+      if (p.position.z > bounds.maxZ - r) {
+        p.position.z = bounds.maxZ - r;
+        p.velocity.z = Math.min(0, p.velocity.z);
+      }
+    } else {
+      // On station platform outside the car (Z between -5.0 and -2.35)
+      p.position.x = THREE.MathUtils.clamp(p.position.x, -7.2, 7.2);
+      p.position.z = Math.max(-5.05, p.position.z);
+      const inDoorGap = doorsOpen && platform && platform.isInsideDoorCorridor(p.position.x);
+      if (!inDoorGap && p.position.z > -2.62) {
+        p.position.z = -2.62;
+        p.velocity.z = Math.min(0, p.velocity.z);
+      }
     }
-    p.position.z = THREE.MathUtils.clamp(p.position.z, bounds.minZ + r, Math.min(1.22, bounds.maxZ - r));
   }
 }
 
@@ -71,7 +83,7 @@ export function executeTraitSkill(u, passengers, seatSlots, ui, sound, addShake)
   const tid = u.trait.id;
 
   if (tid === TRAIT_TYPES.OFFICE) {
-    if (!u.seatSlot) return;
+    if (!u.seatSlot || u.onPlatformBench) return;
     u.fakeBaitTimer = 4.0;
     u.skillCooldownTimer = u.trait.skillCooldown;
     if (u.isPlayer) ui.spawnFloatingText(u, '내릴 척 페이크!', 'warn', 1.2);
@@ -79,7 +91,7 @@ export function executeTraitSkill(u, passengers, seatSlots, ui, sound, addShake)
     u.skillCooldownTimer = u.trait.skillCooldown;
     sound.playHit();
     addShake(0.35);
-    ui.spawnFloatingText(u, '어깨 박스아웃!!', 'danger', 1.3);
+    ui.spawnFloatingText(u, '어깨 박스아웃!', 'danger', 1.2);
     for (const o of passengers) {
       if (o === u || o.isEliminated || o.seatSlot || o.inCrushTower) continue;
       const diff = new THREE.Vector3().subVectors(o.position, u.position).setY(0);
@@ -92,29 +104,29 @@ export function executeTraitSkill(u, passengers, seatSlots, ui, sound, addShake)
   } else if (tid === TRAIT_TYPES.ELDER) {
     if (u.seatSlot) return;
     u.skillCooldownTimer = u.trait.skillCooldown;
-    ui.spawnFloatingText(u, '에헴!!', 'warn', 1.4);
+    ui.spawnFloatingText(u, '에헴! 헛기침!', 'warn', 1.3);
     for (const s of seatSlots) {
       const t = s.occupant;
-      if (!t || t === u || t.inCrushTower || u.position.distanceTo(s.standFrontPos) >= 1.45) continue;
+      if (!t || t === u || t.inCrushTower || u.position.distanceTo(s.standFrontPos) >= 1.5) continue;
       t.stress = Math.min(100, t.stress + (s.isPriority ? 95 : 75));
       if (!t.isCompetitor || t.stress >= 90) {
         t.stress = 20;
-        t.standUp(0.85, 2.8);
-        t.velocity.x = t.position.x >= u.position.x ? 2.6 : -2.6;
+        t.standUp(0.76, 2.5);
+        t.velocity.x = t.position.x >= u.position.x ? 2.5 : -2.5;
       }
     }
   } else if (tid === TRAIT_TYPES.DRUNK) {
     u.skillCooldownTimer = u.trait.skillCooldown;
-    ui.spawnFloatingText(u, '꺼어억~ 독가스!', 'green', 1.4);
+    ui.spawnFloatingText(u, '트림 독가스!', 'green', 1.3);
     for (const o of passengers) {
       if (o !== u && !o.isEliminated && o.position.distanceTo(u.position) < 2.2) {
         o.stress = Math.min(100, o.stress + 52);
-        if (!o.isCompetitor && o.seatSlot && !o.inCrushTower) o.standUp(0.8, 2.6);
+        if (!o.isCompetitor && o.seatSlot && !o.inCrushTower) o.standUp(0.75, 2.4);
       }
     }
   } else if (tid === TRAIT_TYPES.IDOL) {
     u.skillCooldownTimer = u.trait.skillCooldown;
-    ui.spawnFloatingText(u, '심쿵 윙크♥', 'pink', 1.4);
+    ui.spawnFloatingText(u, '심쿵 윙크!', 'pink', 1.3);
     for (const o of passengers) {
       if (o !== u && !o.isEliminated && !o.seatSlot && o.position.distanceTo(u.position) < 2.5) {
         o.charmSlowTimer = 1.6;
