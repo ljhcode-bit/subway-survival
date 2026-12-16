@@ -69,10 +69,10 @@ export class SubwayCar {
     floor.position.set(0, -0.12, 0);
     floor.receiveShadow = true;
 
-    const ivoryPanel = makeClayMat(0xece8df, { roughness: 0.48 });
-    const warmMold = makeClayMat(0xdcd6c8, { roughness: 0.52 });
-    const stainless = new THREE.MeshStandardMaterial({ color: 0xd8dee9, metalness: 0.88, roughness: 0.16 });
-    const darkFrame = makeClayMat(0x27303f, { roughness: 0.36 });
+    const ivoryPanel = new THREE.MeshStandardMaterial({ color: 0xcfd5dc, roughness: 0.55, metalness: 0.08 });
+    const warmMold = new THREE.MeshStandardMaterial({ color: 0xbec6cf, roughness: 0.58, metalness: 0.1 });
+    const stainless = new THREE.MeshStandardMaterial({ color: 0x8a929a, metalness: 0.75, roughness: 0.3 });
+    const darkFrame = new THREE.MeshStandardMaterial({ color: 0x242c37, roughness: 0.42, metalness: 0.25 });
     const backZ = -this.carDepth / 2;
     const frontZ = this.carDepth / 2;
 
@@ -150,10 +150,10 @@ export class SubwayCar {
   }
 
   _buildDoors() {
-    const doorMat = makeClayMat(0xe2e8f0, { metalness: 0.3, roughness: 0.32 });
-    const trimMat = makeClayMat(0x334155, { roughness: 0.35 });
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x8a929a, metalness: 0.75, roughness: 0.3 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 });
     const winMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.18, side: THREE.DoubleSide });
-    const plateMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.88, roughness: 0.22 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x7b848d, metalness: 0.8, roughness: 0.28 });
 
     this.doorPositions.forEach((pos) => {
       const pair = new THREE.Group();
@@ -185,10 +185,10 @@ export class SubwayCar {
   initGLBProps() {
     if (this.propsBuilt) return;
     this.propsBuilt = true;
-    const stainless = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.14 });
-    const ringGeo = new THREE.RingGeometry(0.24, 0.34, 26);
-    const tY = makeClayMat(0xfacc15);
-    const tR = makeClayMat(0xef4444);
+    const stainless = new THREE.MeshStandardMaterial({ color: 0x8a929a, metalness: 0.75, roughness: 0.3 });
+    const ringGeo = new THREE.RingGeometry(0.24, 0.33, 26);
+    const tY = new THREE.MeshStandardMaterial({ color: 0xdfa32c, roughness: 0.5 });
+    const tR = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5 });
 
     let idxCounter = 0;
     const createRow = (count, spacing, rowZ, yaw) => {
@@ -201,13 +201,16 @@ export class SubwayCar {
         sg.position.set(x, 0, rowZ);
         sg.rotation.y = yaw;
 
-        slot.defaultColor = isPriority ? (i === 0 ? 0xf59e0b : 0xec4899) : 0x2563eb;
+        // Authentic Seoul Metro Navy Blue (#28527A) & Muted Coral Burgundy Priority Seat (#A64458)!
+        slot.defaultColor = isPriority ? 0xa64458 : 0x28527a;
         const benchGLB = clonePropGLB('seat_bench.glb');
         const seatMeshes = [];
         benchGLB.traverse((c) => {
           if (c.isMesh && c.name !== 'Pedestal') {
-            c.material = makeClayMat(slot.defaultColor, { roughness: 0.44, clearcoat: 0.24 });
+            c.material = new THREE.MeshStandardMaterial({ color: slot.defaultColor, roughness: 0.62, metalness: 0.05 });
             seatMeshes.push(c);
+          } else if (c.isMesh) {
+            c.material = stainless;
           }
         });
 

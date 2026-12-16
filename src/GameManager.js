@@ -5,6 +5,7 @@ import { BotAI } from './BotAI.js';
 import { CrushBattleManager } from './CrushBattle.js';
 import { AisleObstacles } from './AisleObstacles.js';
 import { resolveAislePhysics, executeTraitSkill } from './PhysicsAndSkills.js';
+import { resetUniqueCommuterDeck } from './AssetLoader.js';
 
 export class GameManager {
   constructor(scene, subwayCar, platformStation, sceneryManager, uiManager, soundManager) {
@@ -70,6 +71,7 @@ export class GameManager {
   }
 
   startNewGame() {
+    resetUniqueCommuterDeck();
     this.subwayCar.initGLBProps();
     this.crushManager.reset();
     for (const p of this.passengers) p.dispose();
@@ -286,7 +288,17 @@ export class GameManager {
 
   _refreshUI(dt, rem) {
     const cur = STATIONS[this.stationIndex];
-    this.ui.updateTopPill({ curName: cur.from, nextName: `${cur.name}[${cur.tag}]`, phase: this.phase, timer: rem, survivorCount: this.getAliveCompetitors().length, openSeats: this.subwayCar.getAvailableSeatCount() });
+    const nextDisplay = cur.name === '구로디지털' ? '구로디지털단지' : cur.name;
+    this.ui.updateTopPill({
+      stationIdx: this.stationIndex,
+      curName: cur.from,
+      nextName: nextDisplay,
+      districtTag: cur.tag,
+      phase: this.phase,
+      timer: rem,
+      survivorCount: this.getAliveCompetitors().length,
+      openSeats: this.subwayCar.getAvailableSeatCount(),
+    });
     this.ui.updatePlayerHUD(this.player, this.phase === PHASES.BRAKE);
     this.ui.update3DOverlays(this.crushManager.getActiveTowers(), this.subwayCar.doorPositions, this.phase, rem);
     this.ui.updateFloatingBubbles(dt);

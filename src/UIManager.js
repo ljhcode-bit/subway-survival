@@ -1,6 +1,14 @@
 import * as THREE from 'three';
-import { PHASES } from './Config.js';
-import { BOLT_SVG, WARN_SVG, ARROW_SVG, WIN_TROPHY_SVG, LOSE_TRAIN_SVG, drawClayPortrait } from './ClayPortrait.js';
+import { PHASES, STATIONS } from './Config.js';
+import {
+  BOLT_SVG,
+  WARN_SVG,
+  ARROW_SVG,
+  WIN_TROPHY_SVG,
+  LOSE_TRAIN_SVG,
+  ROLE_SKILL_SVGS,
+  LivePortraitRenderer,
+} from './ClayPortrait.js';
 
 export class UIManager {
   constructor(camera) {
@@ -11,9 +19,10 @@ export class UIManager {
     this.vignetteOverlay = document.getElementById('vignette-overlay');
 
     this.routeLabelEl = document.getElementById('route-label');
+    this.districtBadgeEl = document.getElementById('district-badge');
     this.phasePillEl = document.getElementById('phase-pill');
-    this.survivorCountEl = document.getElementById('survivor-count');
-    this.seatCountEl = document.getElementById('seat-count');
+    this.stationDotsEl = document.getElementById('station-dots');
+    this.statusSummaryEl = document.getElementById('status-summary');
 
     this.muteBtn = document.getElementById('mute-btn');
     this.iconSoundOn = document.getElementById('icon-sound-on');
@@ -23,6 +32,7 @@ export class UIManager {
     this.closeGuideBtn = document.getElementById('close-guide-btn');
 
     this.portraitCanvas = document.getElementById('portrait-canvas');
+    this.livePortrait = new LivePortraitRenderer(this.portraitCanvas);
     this.stateChipEl = document.getElementById('state-chip');
     this.traitNameEl = document.getElementById('trait-name');
 
@@ -34,8 +44,8 @@ export class UIManager {
     this.stressBarEl = document.getElementById('stress-bar');
     this.stressValEl = document.getElementById('stress-val');
 
-    this.skillReadyTag = document.getElementById('skill-ready-tag');
     this.cdRingProg = document.getElementById('cd-ring-prog');
+    this.skillIconBox = document.getElementById('skill-icon-box');
     this.skillCdNum = document.getElementById('skill-cd-num');
     this.skillLabel = document.getElementById('skill-label');
 
@@ -49,7 +59,8 @@ export class UIManager {
     this.activeBubbles = [];
     this.crushBars = new Map();
     this.doorWarnEls = [];
-    this.lastPortraitKey = '';
+    this.lastStationIdx = -1;
+    this.lastSkillId = '';
 
     this.guideBtn?.addEventListener('click', () => this.toggleGuideModal());
     this.closeGuideBtn?.addEventListener('click', () => this.guideModal.classList.add('hidden'));
@@ -70,7 +81,7 @@ export class UIManager {
     };
   }
 
-  spawnFloatingText(passenger, text, style = 'normal', duration = 1.25) {
+  spawnFloatingText(passenger, text, style = 'normal', duration = 1.2) {
     if (!passenger || passenger.isEliminated) return;
     const el = document.createElement('div');
     el.className = `speech-bubble ${style}`;
@@ -79,21 +90,41 @@ export class UIManager {
     this.activeBubbles.push({ el, passenger, fixedPos: passenger.position.clone(), ttl: duration });
   }
 
-  updateTopPill({ curName, nextName, phase, timer, survivorCount, openSeats }) {
-    this.routeLabelEl.innerHTML = `2호선 | ${curName} ${ARROW_SVG} ${nextName}`;
-    this.survivorCountEl.textContent = `생존: ${survivorCount}명`;
-    this.seatCountEl.textContent = `가용 좌석: ${openSeats}석`;
+  _renderStationProgress(stationIdx) {
+    if (stationIdx === this.lastStationIdx) return;
+    this.lastStationIdx = stationIdx;
+    let html = '';
+    STATIONS.forEach((st, idx) => {
+      if (idx > 0) html += `<span class="st-line ${idx <= stationIdx ? 'done' : ''}"></span>`;
+      const cls = [
+        'st-node',
+        idx < stationIdx ? 'done' : idx === stationIdx ? 'active' : '',
+        st.isTransferEvent ? 'transfer' : '',
+        idx === STATIONS.length - 1 ? 'final' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      html += `<span class="${cls}" title="${st.name}"></span>`;
+    });
+    this.stationDotsEl.innerHTML = html;
+  }
+
+  updateTopPill({ stationIdx = 0, curName, nextName, districtTag, phase, timer, survivorCount, openSeats }) {
+    this.routeLabelEl.innerHTML = `${curName} ${ARROW_SVG} ${nextName}`;
+    if (this.districtBadgeEl) this.districtBadgeEl.textContent = districtTag || '2호선';
+    this._renderStationProgress(stationIdx);
+    this.statusSummaryEl.textContent = `생존 ${survivorCount}명 · 잔여 좌석 ${openSeats}석`;
 
     const tStr = `${Math.max(0, timer).toFixed(1)}s`;
     if (phase === PHASES.TRANSFER) {
-      this.phasePillEl.textContent = `환승 ${tStr}!`;
+      this.phasePillEl.textContent = `환승 ${tStr}`;
       this.phasePillEl.className = 'phase-pill stop-urgent';
     } else if (phase === PHASES.STOP) {
       const urgent = timer <= 3.5;
-      this.phasePillEl.textContent = urgent ? `문 닫힘 ${tStr}!` : `정차 중 ${tStr}`;
+      this.phasePillEl.textContent = urgent ? `문 닫힘 ${tStr}` : `정차 중 ${tStr}`;
       this.phasePillEl.className = `phase-pill ${urgent ? 'stop-urgent' : 'stop'}`;
     } else if (phase === PHASES.BRAKE) {
-      this.phasePillEl.textContent = `급정거 ${tStr}!`;
+      this.phasePillEl.textContent = `급정거 ${tStr}`;
       this.phasePillEl.className = 'phase-pill brake';
     } else if (phase === PHASES.DEPART) {
       this.phasePillEl.textContent = `출발 ${tStr}`;
@@ -111,34 +142,33 @@ export class UIManager {
 
     const [stam, numb, strs] = [Math.round(player.stamina), Math.round(player.numbness), Math.round(player.stress)];
     const isPanic = stam <= 30 || strs >= 70 || player.inCrushTower || player.stunTimer > 0;
-    const pKey = `${t.id}_${isPanic ? 1 : 0}`;
-    if (pKey !== this.lastPortraitKey) {
-      this.lastPortraitKey = pKey;
-      drawClayPortrait(this.portraitCanvas, t, isPanic);
-    }
+    this.livePortrait.syncAndRender(player, isPanic ? 'panic' : 'normal');
 
-    if (player.onPlatformBench) [this.stateChipEl.textContent, this.stateChipEl.className] = ['+FAST HEAL', 'state-chip heal'];
-    else if (player.inCrushTower) [this.stateChipEl.textContent, this.stateChipEl.className] = ['MASH!', 'state-chip danger'];
-    else if (player.seatSlot) [this.stateChipEl.textContent, this.stateChipEl.className] = ['SEATED', 'state-chip heal'];
-    else if (player.isHoldingStrap) [this.stateChipEl.textContent, this.stateChipEl.className] = ['HOLD', 'state-chip'];
-    else [this.stateChipEl.textContent, this.stateChipEl.className] = [isPanic ? 'DANGER' : 'STAND', `state-chip ${isPanic ? 'danger' : ''}`];
+    if (player.onPlatformBench) [this.stateChipEl.textContent, this.stateChipEl.className] = ['초고속 회복', 'state-chip heal'];
+    else if (player.inCrushTower) [this.stateChipEl.textContent, this.stateChipEl.className] = ['압사 연타!', 'state-chip danger'];
+    else if (player.seatSlot) [this.stateChipEl.textContent, this.stateChipEl.className] = ['착석 중', 'state-chip heal'];
+    else if (player.isHoldingStrap) [this.stateChipEl.textContent, this.stateChipEl.className] = ['손잡이 홀드', 'state-chip'];
+    else [this.stateChipEl.textContent, this.stateChipEl.className] = [isPanic ? '위기!' : '입석', `state-chip ${isPanic ? 'danger' : ''}`];
 
     this.staminaBarEl.style.width = this.staminaValEl.textContent = `${stam}%`;
     this.numbnessBarEl.style.width = this.numbnessValEl.textContent = `${numb}%`;
     this.stressBarEl.style.width = this.stressValEl.textContent = `${strs}%`;
     this.stressRowEl.classList.toggle('shake-danger', strs >= 70);
 
-    this.skillLabel.innerHTML = `<kbd>E</kbd> ${t.skillName}`;
+    // Role-specific SVG skill icon & stroke-dashoffset (r=28 -> 175.9)
+    if (this.lastSkillId !== t.id) {
+      this.lastSkillId = t.id;
+      this.skillIconBox.innerHTML = ROLE_SKILL_SVGS[t.id] || ROLE_SKILL_SVGS.OFFICE;
+    }
+    this.skillLabel.textContent = t.skillName;
     const cd = player.skillCooldownTimer;
     if (cd <= 0.05) {
-      this.skillReadyTag.textContent = 'READY';
-      this.skillReadyTag.className = 'skill-ready-tag';
       this.cdRingProg.style.strokeDashoffset = '0';
+      this.skillIconBox.classList.remove('cooling');
       this.skillCdNum.classList.add('hidden');
     } else {
-      this.skillReadyTag.textContent = 'COOL';
-      this.skillReadyTag.className = 'skill-ready-tag cooling';
-      this.cdRingProg.style.strokeDashoffset = `${(Math.min(1, cd / t.skillCooldown) * 194.8).toFixed(1)}`;
+      this.cdRingProg.style.strokeDashoffset = `${(Math.min(1, cd / t.skillCooldown) * 175.9).toFixed(1)}`;
+      this.skillIconBox.classList.add('cooling');
       this.skillCdNum.textContent = cd.toFixed(1);
       this.skillCdNum.classList.remove('hidden');
     }
@@ -160,13 +190,13 @@ export class UIManager {
       if (!bar) {
         bar = document.createElement('div');
         bar.className = 'crush-gauge-box';
-        bar.innerHTML = `<div class="crush-mash-pop">MASH!</div><div class="crush-title">${BOLT_SVG} [SPACE] 연타! ${BOLT_SVG}</div><div class="crush-track"><div class="crush-fill"></div></div>`;
+        bar.innerHTML = `<div class="crush-title">${BOLT_SVG} SPACE 연타! ${BOLT_SVG}</div><div class="crush-track"><div class="crush-fill"></div></div>`;
         this.floatingLayer.appendChild(bar);
         this.crushBars.set(t.slot.index, bar);
       }
       const scr = this.projectToScreen(t.slot.position, 1.18 + t.members.length * 0.42);
       bar.style.left = `${THREE.MathUtils.clamp(scr.x, 86, window.innerWidth - 86)}px`;
-      bar.style.top = `${Math.max(128, scr.y)}px`;
+      bar.style.top = `${Math.max(126, scr.y)}px`;
       bar.querySelector('.crush-fill').style.width = `${Math.round(t.gauge)}%`;
     }
 
@@ -180,7 +210,7 @@ export class UIManager {
     doorPositions.forEach((dPos, idx) => {
       const el = this.doorWarnEls[idx];
       if (!showDoorWarn) return el.classList.add('hidden');
-      const scr = this.projectToScreen(dPos, 2.38);
+      const scr = this.projectToScreen(dPos, 2.35);
       el.classList.toggle('hidden', !scr.visible);
       el.style.left = `${scr.x}px`; el.style.top = `${scr.y}px`;
       const label = phase === PHASES.TRANSFER ? '환승 마감' : '문 닫힘';

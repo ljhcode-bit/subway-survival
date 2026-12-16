@@ -26,8 +26,16 @@ export class AisleObstacles {
       damping: 1.15,
     });
 
-    // 2. Sculpted Granny Floral Wheeled Market Cart GLB (`cart.glb`)
+    // 2. Sculpted Granny Wheeled Market Cart GLB (`cart.glb`) - toned-down charcoal & burgundy fabric
     const cartMesh = clonePropGLB('cart.glb');
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 });
+    const flapMat = new THREE.MeshStandardMaterial({ color: 0x642b35, roughness: 0.65 });
+    cartMesh.traverse((c) => {
+      if (!c.isMesh) return;
+      if (c.name.startsWith('Flower')) c.visible = false;
+      else if (c.name === 'CartPouch') c.material = bagMat;
+      else if (c.name === 'CartFlap') c.material = flapMat;
+    });
     this.scene.add(cartMesh);
     this.items.push({
       type: 'cart',

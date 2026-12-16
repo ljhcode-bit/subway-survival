@@ -7,7 +7,7 @@ import { SceneryManager } from './SceneryManager.js';
 import { UIManager } from './UIManager.js';
 import { SoundManager } from './SoundManager.js';
 import { GameManager } from './GameManager.js';
-import { preloadCharacterModels } from './AssetLoader.js';
+import { preloadCharacterModels, resetUniqueCommuterDeck } from './AssetLoader.js';
 
 const canvas = document.getElementById('subway-canvas');
 
@@ -20,7 +20,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.82;
+renderer.toneMappingExposure = 0.95;
 
 // Studio Softbox PBR Environment Reflection (RoomEnvironment + PMREMGenerator) for metallic poles & glossy vinyl clay!
 const pmremGenerator = new THREE.PMREMGenerator(renderer);

@@ -81,8 +81,13 @@ export class Passenger {
     if (this.modelContainer) this.visualRoot.remove(this.modelContainer);
     for (const p of this.particles) this.visualRoot.remove(p.mesh);
     this.particles = [];
-    const { container, rig, persona } = createCharacterVisual(traitSpec, customPersona);
-    this.modelContainer = container; this.rig = rig; this.persona = persona || traitSpec.persona;
+    const { container, rig, appearanceSignature, heightScale, appearanceCard } = createCharacterVisual(traitSpec, customPersona);
+    this.modelContainer = container;
+    this.rig = rig;
+    this.appearanceSignature = appearanceSignature;
+    this.heightScale = heightScale;
+    this.appearanceCard = appearanceCard;
+    this.persona = customPersona || traitSpec.persona;
     this.visualRoot.add(container);
 
     const isDrunk = traitSpec.id === TRAIT_TYPES.DRUNK;
@@ -199,13 +204,11 @@ export class Passenger {
     let [targetY, leanX, leanZ, headPitch, headYaw] = [0, 0, 0, 0, 0];
     if (isSeated) {
       if (isRealTell) {
-        // Real Alighter: Wide O_O eyes, checks route map overhead, leans forward & bounces!
-        [targetY, headPitch, headYaw, leanX] = [0.09 + Math.abs(Math.sin(this.animTime * 10)) * 0.05, -0.26, Math.sin(this.animTime * 3.8) * 0.52, 0.18];
+        [targetY, headPitch, headYaw, leanX] = [-0.14 + Math.abs(Math.sin(this.animTime * 10)) * 0.04, -0.26, Math.sin(this.animTime * 3.8) * 0.52, 0.16];
       } else if (isFakeTell) {
-        // Fake Baiter (25%): Tilts head back yawning, stretches slightly without hugging bag, crosses one leg!
-        [targetY, headPitch, headYaw, leanX] = [0.04, -0.14, Math.sin(this.animTime * 1.5) * 0.15, -0.06];
+        [targetY, headPitch, headYaw, leanX] = [-0.18, -0.14, Math.sin(this.animTime * 1.5) * 0.15, -0.05];
       } else {
-        [targetY, headPitch, headYaw, leanX] = [0.03, this.onPlatformBench ? -0.08 : 0.16, 0, 0];
+        [targetY, headPitch, headYaw, leanX] = [-0.19, this.onPlatformBench ? -0.08 : 0.12, 0, 0];
       }
       this.visualRoot.position.x = this.numbness > 65 ? Math.sin(this.animTime * 38) * 0.025 : 0;
     } else {

@@ -162,39 +162,31 @@ export function makeSkyCanvas(zone) {
 }
 
 export function makeFloorTexture() {
-  // Bright Seoul Subway Light-Grey Granite/Terrazzo Tile Floor so character shoes & pants stand out crisply!
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d');
 
-  // Light grey terrazzo base (#9ca3af ~ #a8b0bc) with subtle center aisle sheen
-  const bg = ctx.createLinearGradient(0, 0, 0, 256);
-  bg.addColorStop(0, '#8d96a5');
-  bg.addColorStop(0.5, '#adb5c2');
-  bg.addColorStop(1, '#949dab');
-  ctx.fillStyle = bg;
+  // Authentic Seoul Metro Line 2 Granite Floor (#8E949B) + Tactile Yellow Strip (#DFA32C)
+  ctx.fillStyle = '#8E949B';
   ctx.fillRect(0, 0, 512, 256);
 
-  // Terrazzo granite speckles (white, dark slate, warm quartz chips)
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.35)' : i % 3 === 1 ? 'rgba(30,41,59,0.22)' : 'rgba(148,163,184,0.3)';
+  for (let i = 0; i < 1600; i++) {
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.22)' : i % 3 === 1 ? 'rgba(30,41,59,0.22)' : 'rgba(100,116,139,0.25)';
     ctx.fillRect((i * 79) % 512, (i * 47) % 256, 2 + (i % 2), 2);
   }
 
-  // Clean terrazzo tile grout grid (64x64)
-  ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+  ctx.strokeStyle = 'rgba(51, 65, 85, 0.32)';
   ctx.lineWidth = 1.5;
   for (let x = 0; x <= 512; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke(); }
   for (let y = 0; y <= 256; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
 
-  // Crisp vivid yellow tactile safety strip
-  ctx.fillStyle = '#facc15';
+  ctx.fillStyle = '#DFA32C';
   ctx.fillRect(0, 150, 512, 18);
-  ctx.strokeStyle = '#854d0e';
+  ctx.strokeStyle = '#78500d';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(0, 150, 512, 18);
-  ctx.fillStyle = '#eab308';
+  ctx.fillStyle = '#c2891d';
   for (let x = 0; x < 512; x += 16) ctx.fillRect(x + 3, 153, 10, 12);
 
   const tex = new THREE.CanvasTexture(c);

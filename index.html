@@ -26,132 +26,119 @@
       <div id="vignette-overlay"></div>
       <div id="floating-layer"></div>
 
-      <!-- 1. Top Center Seoul Line 2 Capsule Pill Badge -->
+      <!-- 1. Authentic Seoul Metro Line 2 Dark-Slate Metal LCD Destination Display -->
       <header id="top-pill">
-        <div class="pill-main-row">
-          <span class="line2-badge">2</span>
-          <span id="route-label" class="route-label">2호선 | 신도림 <span class="arrow-svg"><svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M2 7h8.6L7.3 3.7 8.7 2.3 14.4 8l-5.7 5.7-1.4-1.4L10.6 9H2z"/></svg></span> 당산</span>
+        <div class="lcd-main-row">
+          <span class="line2-official-logo">2</span>
+          <span id="route-label" class="lcd-route-text">신도림 <span class="arrow-svg"><svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M2 7h8.6L7.3 3.7 8.7 2.3 14.4 8l-5.7 5.7-1.4-1.4L10.6 9H2z"/></svg></span> 구로디지털단지</span>
+          <span id="district-badge" class="district-badge">IT·공단</span>
           <span id="phase-pill" class="phase-pill drive">주행 중 20.0s</span>
         </div>
-        <div class="pill-sub-row">
-          <span class="sub-stat">
-            <svg viewBox="0 0 20 20" width="13" height="13"><path fill="#86efac" d="M10 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.4 0-8 2-8 4.5V18h16v-1.5c0-2.5-3.6-4.5-8-4.5z"/></svg>
-            <span id="survivor-count">생존: 6명</span>
-          </span>
+        <div class="lcd-sub-row">
+          <div id="station-dots" class="station-dots"></div>
           <span class="sub-div">|</span>
-          <span class="sub-stat">
-            <svg viewBox="0 0 20 20" width="13" height="13"><path fill="#7dd3fc" d="M5 3a2 2 0 0 0-2 2v6a3 3 0 0 0 3 3v3h2v-3h4v3h2v-3a3 3 0 0 0 3-3V9h-2v2H5V5h7V3H5z"/></svg>
-            <span id="seat-count">가용 좌석: 8석</span>
-          </span>
+          <span id="status-summary" class="status-summary">생존 6명 · 잔여 좌석 3석</span>
         </div>
       </header>
 
-      <!-- 4A. Top-Right Circular Pure SVG Buttons ([?] Guide & [Speaker] Sound) -->
+      <!-- Top-Right Circular Pure SVG Buttons -->
       <nav id="top-right-btns">
         <button id="guide-btn" type="button" class="icon-circle-btn" aria-label="Guide">
-          <svg viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 16h-2v-2h2v2zm2.1-7.7-.9.9c-.8.7-1.2 1.3-1.2 2.8h-2v-.5c0-1.1.4-2.1 1.2-2.8l1.2-1.3c.4-.3.6-.8.6-1.4 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.2 1.8-4 4-4s4 1.8 4 4c0 .9-.4 1.7-.9 2.3z"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 16h-2v-2h2v2zm2.1-7.7-.9.9c-.8.7-1.2 1.3-1.2 2.8h-2v-.5c0-1.1.4-2.1 1.2-2.8l1.2-1.3c.4-.3.6-.8.6-1.4 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.2 1.8-4 4-4s4 1.8 4 4c0 .9-.4 1.7-.9 2.3z"/></svg>
         </button>
         <button id="mute-btn" type="button" class="icon-circle-btn" aria-label="Sound">
-          <svg id="icon-sound-on" viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
-          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>
         </button>
       </nav>
 
-      <!-- 2. Bottom-Left Boxless Floating Arcade HUD -->
+      <!-- 2. Bottom-Left Integrated Player HUD: Live 3D Head Portrait + Labeled Skew Gauges + Compact Docked Skill Slot -->
       <section id="player-hud">
         <div class="portrait-wrap">
-          <canvas id="portrait-canvas" width="92" height="92"></canvas>
-          <span id="state-chip" class="state-chip">STAND</span>
+          <canvas id="portrait-canvas" width="96" height="96"></canvas>
+          <span id="state-chip" class="state-chip">입석</span>
         </div>
 
         <div class="hud-center">
-          <div id="trait-name" class="arcade-role-name">등산복 어르신</div>
+          <div id="trait-name" class="role-title">평범한 직장인</div>
 
           <div class="skew-bars">
-            <div class="skew-row">
-              <span class="bar-icon stamina-ic">
-                <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6a2 2 0 0 0-1.7-1c-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7z"/></svg>
-              </span>
-              <div class="skew-track">
-                <div id="stamina-bar" class="skew-fill fill-stamina" style="width: 100%"></div>
+            <div class="skew-track">
+              <div id="stamina-bar" class="skew-fill fill-stamina" style="width: 100%"></div>
+              <div class="bar-overlay">
+                <span class="bar-label">다리 체력</span>
+                <span id="stamina-val" class="bar-num">100%</span>
               </div>
-              <span id="stamina-val" class="bar-pct">100%</span>
             </div>
 
-            <div class="skew-row">
-              <span class="bar-icon numb-ic">
-                <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
-              </span>
-              <div class="skew-track">
-                <div id="numbness-bar" class="skew-fill fill-numb" style="width: 0%"></div>
+            <div class="skew-track">
+              <div id="numbness-bar" class="skew-fill fill-numb" style="width: 0%"></div>
+              <div class="bar-overlay">
+                <span class="bar-label">다리 저림</span>
+                <span id="numbness-val" class="bar-num">0%</span>
               </div>
-              <span id="numbness-val" class="bar-pct">0%</span>
             </div>
 
-            <div id="stress-row" class="skew-row">
-              <span class="bar-icon stress-ic">
-                <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M9 3v5a2 2 0 0 1-2 2H2v2h5a4 4 0 0 0 4-4V3H9zm6 0v5a4 4 0 0 0 4 4h3v-2h-3a2 2 0 0 1-2-2V3h-2zM2 15h5a2 2 0 0 1 2 2v4h2v-4a4 4 0 0 0-4-4H2v2zm17-2a4 4 0 0 0-4 4v4h2v-4a2 2 0 0 1 2-2h3v-2h-3z"/></svg>
-              </span>
-              <div class="skew-track">
-                <div id="stress-bar" class="skew-fill fill-stress" style="width: 0%"></div>
+            <div id="stress-row" class="skew-track">
+              <div id="stress-bar" class="skew-fill fill-stress" style="width: 0%"></div>
+              <div class="bar-overlay">
+                <span class="bar-label">눈치·스트레스</span>
+                <span id="stress-val" class="bar-num">0%</span>
               </div>
-              <span id="stress-val" class="bar-pct">0%</span>
             </div>
           </div>
         </div>
 
-        <!-- Mint Neon Circular [E] Skill Slot -->
-        <div class="skill-slot-wrap">
-          <span id="skill-ready-tag" class="skill-ready-tag">READY</span>
+        <!-- Compact Docked 64x64 Circular Skill Slot with Role-Specific SVG & [E] Keycap -->
+        <div class="skill-dock">
           <div class="skill-circle">
-            <svg class="cd-ring-svg" viewBox="0 0 72 72">
-              <circle class="cd-ring-bg" cx="36" cy="36" r="31"></circle>
-              <circle id="cd-ring-prog" class="cd-ring-prog" cx="36" cy="36" r="31"></circle>
+            <svg class="cd-ring-svg" viewBox="0 0 64 64">
+              <circle class="cd-ring-bg" cx="32" cy="32" r="28"></circle>
+              <circle id="cd-ring-prog" class="cd-ring-prog" cx="32" cy="32" r="28"></circle>
             </svg>
-            <div id="skill-icon-box" class="skill-icon-box">
-              <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z"/></svg>
-            </div>
+            <div id="skill-icon-box" class="skill-icon-box"></div>
             <span id="skill-cd-num" class="skill-cd-num hidden">0.0</span>
+            <span class="skill-keycap">E</span>
           </div>
-          <div id="skill-label" class="skill-short-label"><kbd>E</kbd> 에헴! 헛기침</div>
+          <div id="skill-label" class="skill-short-label">내릴 척 페이크</div>
         </div>
       </section>
 
-      <!-- 4B. Bottom-Right Minimal Boxless 1-Line Keycaps -->
+      <!-- Bottom-Right Minimal 1-Line Keycaps -->
       <footer id="mini-keybar">
-        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>WASD</kbd> 이동</span>
         <span class="dot">·</span>
-        <span><kbd>SPACE</kbd> Sit / Mash</span>
+        <span><kbd>SPACE</kbd> 착석/연타</span>
         <span class="dot">·</span>
-        <span><kbd>E</kbd> Skill</span>
+        <span><kbd>E</kbd> 스킬</span>
         <span class="dot">·</span>
-        <span><kbd>B</kbd> Scenery</span>
+        <span><kbd>B</kbd> 풍경</span>
         <span class="dot">·</span>
-        <span><kbd>?</kbd> Guide</span>
+        <span><kbd>?</kbd> 도움말</span>
       </footer>
 
-      <!-- Guide / DEV Shortcuts Toggle Modal -->
+      <!-- Guide / DEV Shortcuts Modal -->
       <div id="guide-modal" class="modal hidden">
         <div class="modal-card guide-card">
-          <h2>PLAY &amp; DEV SHORTCUTS</h2>
+          <h2>조작 및 개발자 단축키</h2>
           <ul class="guide-list">
             <li><kbd>WASD</kbd> / <kbd>방향키</kbd> 통로 이동 및 캐리어·카트 몸싸움 밀치기</li>
             <li><kbd>SPACE</kbd> 빈 좌석·승강장 벤치 착석 / 길게 홀드해 손잡이 잡기</li>
             <li><kbd>SPACE</kbd> 2연타: 착석자 무릎 위 3단 인간탑 압사 배틀 돌입</li>
-            <li><kbd>E</kbd> 캐릭터 전용 스킬 발동 | <kbd>B</kbd> 한강·터널·도심 풍경 즉시 전환</li>
-            <li><kbd>1</kbd>~<kbd>5</kbd> DEV 체형 즉시 변경 (직장인/헬창/어르신/만취/아이돌)</li>
+            <li><kbd>E</kbd> 역할 전용 스킬 발동 | <kbd>B</kbd> 한강·도심·터널 풍경 전환</li>
+            <li><kbd>1</kbd>~<kbd>5</kbd> 내 캐릭터 체형/특성 즉시 변경 테스트</li>
           </ul>
           <button id="close-guide-btn" type="button" class="arcade-btn">닫기</button>
         </div>
       </div>
 
-      <!-- Result Modal (No emojis, pure SVG emblem) -->
+      <!-- Result Modal -->
       <div id="result-modal" class="modal hidden">
         <div class="modal-card">
           <div id="modal-svg-wrap" class="modal-svg-wrap"></div>
           <h1 id="modal-title">최후의 1인 우승!</h1>
           <p id="modal-desc">모든 입석 경쟁자를 물리치고 좌석을 사수했습니다!</p>
-          <div id="modal-stats" class="modal-stats">버틴 정거장: 4개 역</div>
+          <div id="modal-stats" class="modal-stats">통과 역: 6 / 6</div>
           <button id="restart-btn" type="button" class="arcade-btn">새 열차 탑승하기</button>
         </div>
       </div>
