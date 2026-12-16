@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>지옥철 서바이벌 (Subway Seat Survival)</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="game-container">
+      <!-- 3D Canvas Target -->
+      <canvas id="subway-canvas"></canvas>
+
+      <!-- Status Vignette Overlay (Pink heal / Red danger / Green stink / Yellow warning) -->
+      <div id="vignette-overlay"></div>
+
+      <!-- Floating Speech Bubbles Layer -->
+      <div id="floating-layer"></div>
+
+      <!-- Top Subway LED Signboard HUD -->
+      <header id="led-hud">
+        <div class="led-top-bar">
+          <div class="station-badge">
+            <span class="line-circle">2</span>
+            <span id="station-name">신도림역 출발</span>
+          </div>
+          <div class="survival-stats">
+            <span id="survivor-count">생존 경쟁자: 6명</span>
+            <span class="divider">|</span>
+            <span id="seat-count">가용 좌석: 10석</span>
+          </div>
+        </div>
+        <div class="led-display">
+          <div id="led-phase-tag" class="phase-tag">주행 중</div>
+          <div id="led-message" class="led-text">다음 역은 사당, 사당역입니다. 하차할 승객의 눈치를 잘 살피세요!</div>
+          <div id="led-timer" class="led-timer">22.0s</div>
+        </div>
+      </header>
+
+      <!-- Bottom-Left Player Random ID Card & 3 Gauges -->
+      <section id="id-card">
+        <div class="id-header">
+          <div id="trait-avatar" class="trait-avatar">👔</div>
+          <div class="id-title-group">
+            <div class="id-sub">지옥철 탑승객 신분증</div>
+            <div id="trait-name" class="trait-name">평범한 직장인</div>
+            <div id="trait-desc" class="trait-desc">기동성 우수 / 노약자석 눈치 급증</div>
+          </div>
+          <div id="player-state-badge" class="state-badge standing">입석 중</div>
+        </div>
+
+        <div class="gauges">
+          <div class="gauge-row">
+            <div class="gauge-label">
+              <span>🦵 다리 체력</span>
+              <span id="stamina-val">100%</span>
+            </div>
+            <div class="gauge-track">
+              <div id="stamina-bar" class="gauge-fill stamina-fill" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <div class="gauge-row">
+            <div class="gauge-label">
+              <span>⚡ 다리 저림 (쥐남 주의)</span>
+              <span id="numbness-val">0%</span>
+            </div>
+            <div class="gauge-track">
+              <div id="numbness-bar" class="gauge-fill numbness-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="gauge-row">
+            <div class="gauge-label">
+              <span>💢 불쾌/눈치 스트레스</span>
+              <span id="stress-val">0%</span>
+            </div>
+            <div class="gauge-track">
+              <div id="stress-bar" class="gauge-fill stress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="skill-box">
+          <div class="skill-key">E</div>
+          <div class="skill-info">
+            <div id="skill-name" class="skill-name">내릴 척 페이크</div>
+            <div id="skill-desc" class="skill-desc">착석 중 가짜 하차 모션으로 봇 유인</div>
+          </div>
+          <div id="skill-cooldown" class="skill-cd ready">READY</div>
+        </div>
+      </section>
+
+      <!-- Bottom-Right Controls Guide -->
+      <aside id="controls-guide">
+        <div class="guide-title">조작 가이드</div>
+        <div class="guide-item"><kbd>WASD</kbd> / <kbd>방향키</kbd> <span>이동 & 몸싸움 밀치기</span></div>
+        <div class="guide-item"><kbd>Space</kbd> (짧게) <span>빈자리 착석 / 자리에서 일어서기</span></div>
+        <div class="guide-item"><kbd>Space</kbd> (홀드) <span>머리 위 손잡이 잡기 (급정거 버티기)</span></div>
+        <div class="guide-item"><kbd>E</kbd> <span>캐릭터 고유 스킬 발동</span></div>
+        <div class="dev-guide">DEV 테스트: 숫자 <kbd>1</kbd>~<kbd>5</kbd> 키로 내 체형/특성 즉시 변경</div>
+      </aside>
+
+      <!-- Game Over / Victory Modal -->
+      <div id="result-modal" class="modal hidden">
+        <div class="modal-card">
+          <div id="modal-icon" class="modal-icon">🏆</div>
+          <h1 id="modal-title">최후의 승자!</h1>
+          <p id="modal-desc">모든 경쟁자가 내리고 당신만이 평화롭게 좌석을 차지했습니다.</p>
+          <div id="modal-stats" class="modal-stats">버틴 정거장: 4개 역 | 최종 특성: 등산복 어르신</div>
+          <button id="restart-btn" type="button">새 열차 탑승하기 (랜덤 가챠 재시작)</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
