@@ -176,6 +176,7 @@ export class PlatformStation {
     }
     passenger._applyPostMixerCalibration?.(false, 0, false, false);
     if (passenger.phoneGroup) passenger.phoneGroup.visible = false;
+    if (passenger.bookGroup) passenger.bookGroup.visible = false;
 
     const fig = passenger.visualRoot;
     if (fig.parent) fig.parent.remove(fig);

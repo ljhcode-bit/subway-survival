@@ -37,9 +37,15 @@ const _qThighFull90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(
 const _qKneeFull90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.46);
 const _qFemAdductL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.06);
 const _qFemAdductR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.06);
-const _qPhoneLapForeArm = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.32);
+const _qPhoneLapForeArm = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.18);
+const _qBookReadL = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.14, 0.14, 0.04));
+const _qBookReadR = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.14, -0.14, -0.04));
+const _qDozeRelaxL = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, 0.12, 0));
+const _qDozeRelaxR = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, -0.12, 0));
+const _qLookRestL = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, 0.14, 0.03));
 const _qBagHugL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.35);
 const _qBagHugR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.35);
+const SEATED_BEHAVIORS = ['PHONE', 'BOOK', 'DOZE', 'LOOK_AROUND'];
 const _qRelaxArmL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.72);
 const _qRelaxArmR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.72);
 // Subtle arm-drop adduction & gentle elbow bend (NOTE: Mixamo LeftArm +X goes out left, so -Z lowers LeftArm and +Z lowers RightArm!)
@@ -99,6 +105,14 @@ export class Passenger {
     this.reactionTimer = 0;
     this.animTime = Math.random() * 10;
 
+    // Individual Seed & Sub-Behavior Timer (4~9s switching cycle) for diverse seated commuter behaviors!
+    let hash = 0;
+    for (let i = 0; i < this.id.length; i++) hash = (hash * 31 + this.id.charCodeAt(i)) | 0;
+    this.behaviorSeed = Math.abs(hash) + Math.floor(Math.random() * 997);
+    this.seatedBehavior = SEATED_BEHAVIORS[this.behaviorSeed % SEATED_BEHAVIORS.length];
+    this.seatedBehaviorTimer = 4.0 + (this.behaviorSeed % 50) * 0.1;
+    this.pageFlipTimer = 0;
+
     this.mesh = new THREE.Group();
     this.visualRoot = new THREE.Group();
     this.mesh.add(this.visualRoot);
@@ -133,6 +147,28 @@ export class Passenger {
     this.phoneGroup.add(body, screen);
     this.phoneGroup.visible = false;
     this.visualRoot.add(this.phoneGroup);
+
+    // 3D Open Paperback Book / Document Prop for 'BOOK' seated sub-behavior!
+    this.bookGroup = new THREE.Group();
+    const coverMat = new THREE.MeshStandardMaterial({ color: 0x3b4d6b, roughness: 0.75 });
+    const pageMat = new THREE.MeshStandardMaterial({ color: 0xf6f3eb, roughness: 0.85 });
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.17, 0.016), coverMat);
+    const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.168, 0.01), coverMat);
+    leftWing.position.set(-0.056, 0, 0.012);
+    leftWing.rotation.y = 0.26;
+    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.168, 0.01), coverMat);
+    rightWing.position.set(0.056, 0, 0.012);
+    rightWing.rotation.y = -0.26;
+    const leftPage = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.156), pageMat);
+    leftPage.position.set(-0.054, 0, 0.019);
+    leftPage.rotation.y = 0.26;
+    const rightPage = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.156), pageMat);
+    rightPage.position.set(0.054, 0, 0.019);
+    rightPage.rotation.y = -0.26;
+    this.bookGroup.add(spine, leftWing, rightWing, leftPage, rightPage);
+    this.bookGroup.rotation.set(-0.82, 0, 0);
+    this.bookGroup.visible = false;
+    this.visualRoot.add(this.bookGroup);
 
     this.effectGroup = new THREE.Group();
     this.mesh.add(this.effectGroup);
@@ -241,49 +277,24 @@ export class Passenger {
     }
   }
 
-  // HARD STATE-MACHINE ACTION LOCK: Guarantees Sitting clips have 0 weight when Standing/Walking (zero seated-walking bug!)
+  // HARD STATE-MACHINE ACTION LOCK: Immediate zero-latency exclusive action switch (prevents crossFadeTo auto-disabling next action!)
   _activateExclusiveClip(name, timeScale = 1.0) {
     if (!this.mixer || !this.actions[name]) return;
-    const isSittingState = this.state === 'SITTING';
 
     for (const [actName, act] of Object.entries(this.actions)) {
-      if (!act) continue;
-      const isSitAction = actName === 'Sit' || actName === 'SitDoze';
-      // Hard-kill any incompatible state clip immediately so weights can NEVER stick!
-      if ((isSittingState && !isSitAction) || (!isSittingState && isSitAction)) {
-        act.enabled = false;
-        act.setEffectiveWeight(0);
-        act.stop();
-      }
+      if (!act || actName === name) continue;
+      act.enabled = false;
+      act.setEffectiveWeight(0);
+      act.stop();
     }
 
     const next = this.actions[name];
     next.enabled = true;
-    next.timeScale = timeScale;
-
-    if (this.activeActionName !== name) {
-      const prev = this.actions[this.activeActionName];
-      const sameCategory =
-        prev &&
-        prev !== next &&
-        ((isSittingState && (this.activeActionName === 'Sit' || this.activeActionName === 'SitDoze')) ||
-          (!isSittingState && this.activeActionName !== 'Sit' && this.activeActionName !== 'SitDoze'));
-
-      if (sameCategory) {
-        next.reset().setEffectiveWeight(1).play();
-        prev.crossFadeTo(next, 0.16, false);
-      } else {
-        if (prev && prev !== next) {
-          prev.enabled = false;
-          prev.setEffectiveWeight(0);
-          prev.stop();
-        }
-        next.reset().setEffectiveWeight(1).play();
-        this.mixer.update(0.016);
-      }
+    next.setEffectiveTimeScale(timeScale);
+    next.setEffectiveWeight(1);
+    if (this.activeActionName !== name || !next.isRunning()) {
+      next.reset().play();
       this.activeActionName = name;
-    } else if (!next.isRunning()) {
-      next.reset().setEffectiveWeight(1).play();
     }
   }
 
@@ -304,6 +315,22 @@ export class Passenger {
       : true;
   }
 
+  /**
+   * STRICT SEAT-DOCKING VERIFICATION (Zero Flying/Moving Sitting!):
+   * Returns true ONLY when docked to an assigned valid seat, confirmed as occupant, horizontal distance <= 0.34m, and speed ~= 0!
+   */
+  isStrictlyDockedToSeat() {
+    if (!this.seatSlot || this.isEliminated || this.isExitingTrain) return false;
+    if (this.seatSlot.occupant !== this) return false;
+    const speedSq = this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;
+    if (speedSq > 0.04) return false;
+    const yaw = this.seatSlot.facingYaw ?? 0;
+    const dockX = this.seatSlot.position.x;
+    const dockZ = this.seatSlot.position.z + Math.cos(yaw) * 0.11;
+    const distFromDock = Math.hypot(this.position.x - dockX, this.position.z - dockZ);
+    return distFromDock <= 0.34;
+  }
+
   sitOnSeat(slot) {
     if (!this.canFitInSeat(slot)) return false;
     if (this.seatSlot && this.seatSlot !== slot) {
@@ -318,13 +345,20 @@ export class Passenger {
     this.isHoldingStrap = false;
     this.velocity.set(0, 0, 0);
     const yaw = slot.facingYaw ?? 0;
-    // Align hips & backrest precisely onto seat cushion center (+0.11m forward from backrest centerline)
+    // Lock position directly onto seat dock coordinates (y = 0 floor anchor, pelvis aligned to seatTopY!)
     this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.11);
     this.facingAngle = yaw;
     this.mesh.position.copy(this.position);
     this.visualRoot.rotation.set(0, yaw, 0);
+    // Deterministic Slot-Distributed Initial Seated Sub-Behavior so ALL 4 behaviors (PHONE, BOOK, DOZE, LOOK_AROUND) always appear across the car!
+    if (this.trait?.id === TRAIT_TYPES.DRUNK) {
+      this.seatedBehavior = 'DOZE';
+    } else {
+      this.seatedBehavior = SEATED_BEHAVIORS[(slot.index + (this.behaviorSeed % 3)) % SEATED_BEHAVIORS.length];
+    }
+    this.seatedBehaviorTimer = 4.2 + (this.behaviorSeed % 48) * 0.1;
     this._activateExclusiveClip('Sit', 1.0);
-    this._applyPostMixerCalibration(true, 0, false);
+    this._applyPostMixerCalibration(true, 0, false, this.seatedBehavior === 'PHONE', this.seatedBehavior);
     return true;
   }
 
@@ -419,13 +453,22 @@ export class Passenger {
     this._updateAnimationMixer(dt);
   }
 
-  _applyPostMixerCalibration(isSeated, realTellStage, isFakeTell = false, showPhone = false) {
+  _applyPostMixerCalibration(isSeated, realTellStage, isFakeTell = false, showPhone = false, subBehavior = 'PHONE') {
     const b = this.bones;
     if (!b) return;
+    let customHeadPitch = 0;
+    let customHeadYaw = 0;
+    let customHeadRoll = 0;
+    let hasCustomHead = false;
 
     if (isSeated) {
-      if (!isFakeTell && b.spine && b.spine.userData?.bindQuat) {
-        b.spine.quaternion.slerp(b.spine.userData.bindQuat, 0.8);
+      // Keep seated upper torso upright (even during SitDoze fake bait, prevent extreme backward/sideways torso lean!)
+      if (b.spine && b.spine.userData?.bindQuat) {
+        const spineKeep = isFakeTell ? 0.68 : subBehavior === 'DOZE' && realTellStage === 0 ? 0.72 : 0.86;
+        b.spine.quaternion.slerp(b.spine.userData.bindQuat, spineKeep);
+      }
+      if (b.hips && b.hips.userData?.bindQuat) {
+        b.hips.quaternion.slerp(b.hips.userData.bindQuat, 0.65);
       }
       if (b.hips && b.upLegL && b.upLegR && b.legL && b.legR) {
         if (this.hasDedicatedSitClip && this.actions.Sit) {
@@ -444,18 +487,67 @@ export class Passenger {
           b.upLegL.quaternion.multiply(_qFemAdductL);
           b.upLegR.quaternion.multiply(_qFemAdductR);
         }
+        // Subtle leg stance micro-shift during LOOK_AROUND so seated legs don't look frozen identically!
+        if (subBehavior === 'LOOK_AROUND' && realTellStage === 0) {
+          const legShift = Math.sin(this.animTime * 0.9 + this.behaviorSeed) * 0.045;
+          _qTmpSwing.setFromAxisAngle(new THREE.Vector3(0, 0, 1), legShift);
+          b.upLegL.quaternion.multiply(_qTmpSwing);
+          b.upLegR.quaternion.multiply(_qTmpSwing);
+        }
       } else if (this.modelContainer) {
         this.modelContainer.position.y = -0.34;
       }
 
-      // Lower right forearm toward lap when viewing smartphone (keeps phone above lap instead of over mouth/chin!)
-      if (showPhone && b.rightForeArm) {
-        b.rightForeArm.quaternion.multiply(_qPhoneLapForeArm);
-      }
-      // Stage 2+ Real Alighting Tell: Hug bag/briefcase with both forearms across lap/chest!
+      // Stage 2+ Real Alighting Tell overrides idle sub-behaviors with two-hand bag hugging!
       if (realTellStage >= 2) {
         if (b.leftForeArm) b.leftForeArm.quaternion.multiply(_qBagHugL);
         if (b.rightForeArm) b.rightForeArm.quaternion.multiply(_qBagHugR);
+      } else if (!isFakeTell) {
+        const phase = this.animTime + (this.behaviorSeed % 37) * 0.4;
+        if (subBehavior === 'PHONE' && showPhone) {
+          // 1) PHONE: Slightly bow head down + subtle thumb scrolling motion on right forearm!
+          const scrollTap = Math.sin(phase * 5.4) * 0.035;
+          if (b.rightForeArm) {
+            b.rightForeArm.quaternion.multiply(_qPhoneLapForeArm);
+            _qTmpSwing.setFromAxisAngle(new THREE.Vector3(1, 0, 0), scrollTap);
+            b.rightForeArm.quaternion.multiply(_qTmpSwing);
+          }
+          if (this.behaviorSeed % 2 === 0 && b.leftForeArm) {
+            b.leftForeArm.quaternion.multiply(_qLookRestL);
+          }
+          customHeadPitch = 0.16 + Math.sin(phase * 1.6) * 0.02;
+          customHeadYaw = Math.sin(phase * 0.8) * 0.03;
+          hasCustomHead = true;
+        } else if (subBehavior === 'BOOK') {
+          // 2) BOOK / DOCUMENT: Hold book with both forearms over lap + steady reading gaze + periodic page-turn flick!
+          const flipFlick = this.pageFlipTimer > 0 ? Math.sin(this.pageFlipTimer * Math.PI * 2.5) * 0.16 : 0;
+          if (b.leftForeArm) b.leftForeArm.quaternion.multiply(_qBookReadL);
+          if (b.rightForeArm) {
+            b.rightForeArm.quaternion.multiply(_qBookReadR);
+            if (flipFlick !== 0) {
+              _qTmpSwing.setFromAxisAngle(new THREE.Vector3(0, 1, 0), flipFlick);
+              b.rightForeArm.quaternion.multiply(_qTmpSwing);
+            }
+          }
+          customHeadPitch = 0.14;
+          customHeadYaw = Math.sin(phase * 1.1) * 0.055; // eyes scanning lines left-to-right
+          hasCustomHead = true;
+        } else if (subBehavior === 'DOZE') {
+          // 3) DOZE / NODDING OFF: Hands resting calmly on thighs + slow head nod down & gentle jerk recovery (strictly clamped!)
+          if (b.leftForeArm) b.leftForeArm.quaternion.multiply(_qDozeRelaxL);
+          if (b.rightForeArm) b.rightForeArm.quaternion.multiply(_qDozeRelaxR);
+          const nodCycle = (phase * 0.42) % 1.0;
+          const nodDepth = nodCycle < 0.78 ? (nodCycle / 0.78) * 0.21 : (1.0 - (nodCycle - 0.78) / 0.22) * 0.21;
+          customHeadPitch = 0.05 + nodDepth;
+          customHeadRoll = Math.sin(phase * 0.65) * 0.06;
+          hasCustomHead = true;
+        } else {
+          // 4) LOOK_AROUND / WINDOW GAZE: Slowly turn head left/right & shift hand resting posture!
+          if (b.leftForeArm) b.leftForeArm.quaternion.multiply(_qLookRestL);
+          customHeadPitch = -0.03 + Math.sin(phase * 0.7) * 0.03;
+          customHeadYaw = Math.sin(phase * 0.85) * 0.22;
+          hasCustomHead = true;
+        }
       }
     } else {
       // Natural Standing / Walking / Strap-Holding / Skill Gesture Arm Blending
@@ -510,13 +602,59 @@ export class Passenger {
       _eulerLook.set(-0.16, scanYaw, 0);
       _qLookRot.setFromEuler(_eulerLook);
       b.neck.quaternion.copy(b.neck.userData.bindQuat).multiply(_qLookRot);
+    } else if (isSeated && hasCustomHead && b.neck && b.neck.userData?.bindQuat) {
+      // Safe clamped seated head sub-behavior (max pitch <= 0.22 rad, max yaw <= 0.24 rad — zero neck twisting!)
+      const safePitch = THREE.MathUtils.clamp(customHeadPitch, -0.15, 0.22);
+      const safeYaw = THREE.MathUtils.clamp(customHeadYaw, -0.24, 0.24);
+      const safeRoll = THREE.MathUtils.clamp(customHeadRoll, -0.08, 0.08);
+      _eulerLook.set(safePitch, safeYaw, safeRoll);
+      _qLookRot.setFromEuler(_eulerLook);
+      b.neck.quaternion.copy(b.neck.userData.bindQuat).multiply(_qLookRot);
     }
   }
 
   _updateAnimationMixer(dt) {
-    const isSeated = this.seatSlot !== null;
+    // 1. STRICT FLYING-SITTING PREVENTION:
+    // If seatSlot was detached, stolen, or passenger moved away from seat dock / has velocity, immediately revoke SITTING!
+    if (this.seatSlot && !this.isStrictlyDockedToSeat()) {
+      const yaw = this.seatSlot.facingYaw ?? 0;
+      const expectedX = this.seatSlot.position.x;
+      const expectedZ = this.seatSlot.position.z + Math.cos(yaw) * 0.11;
+      if (this.seatSlot.occupant === this && !this.isExitingTrain && this.velocity.lengthSq() <= 0.04) {
+        // Snap firmly back onto seat dock so seated passengers NEVER drift!
+        this.position.set(expectedX, 0, expectedZ);
+        this.velocity.set(0, 0, 0);
+      } else {
+        // Detached or moving -> immediately clear seat reference and switch to upright standing/walking!
+        if (this.seatSlot.occupant === this) this.seatSlot.occupant = null;
+        if (this.seatSlot.occupiedBy === this.id) this.seatSlot.occupiedBy = null;
+        this.seatSlot = null;
+        this.onPlatformBench = false;
+      }
+    }
+
+    // Never allow vertical floating in aisle when not in an active crush tower!
+    if (!this.inCrushTower) {
+      this.position.y = 0;
+    }
+
+    const isSeated = this.isStrictlyDockedToSeat();
     const speed = this.velocity.length();
     this.state = isSeated ? 'SITTING' : this.isExhausted ? 'EXHAUSTED' : speed > 0.16 ? 'WALKING' : 'STANDING';
+
+    // Update individual 4~9s seated sub-behavior cycle & periodic book page flip
+    if (isSeated) {
+      this.pageFlipTimer = Math.max(0, this.pageFlipTimer - dt);
+      if ((this.seatedBehaviorTimer -= dt) <= 0) {
+        this.behaviorSeed = (this.behaviorSeed * 1664525 + 1013904223) >>> 0;
+        this.seatedBehaviorTimer = 4.2 + (this.behaviorSeed % 48) * 0.1; // 4.2s ~ 9.0s unique per commuter!
+        const nextIdx = (SEATED_BEHAVIORS.indexOf(this.seatedBehavior) + 1 + (this.behaviorSeed % 3)) % SEATED_BEHAVIORS.length;
+        this.seatedBehavior = SEATED_BEHAVIORS[nextIdx];
+      }
+      if (this.seatedBehavior === 'BOOK' && this.pageFlipTimer <= 0 && Math.random() < dt * 0.28) {
+        this.pageFlipTimer = 0.45;
+      }
+    }
 
     const isRealTell = isSeated && this.isShowingTell && this.willAlightReal;
     const isFakeTell = isSeated && ((this.isShowingTell && this.willAlightFake) || this.fakeBaitTimer > 0);
@@ -553,6 +691,12 @@ export class Passenger {
       } else if (realTellStage >= 1) {
         this._activateExclusiveClip('Sit', 1.35);
         leanX = 0.06;
+      } else if (this.seatedBehavior === 'DOZE') {
+        this._activateExclusiveClip('Sit', 0.75);
+        leanX = 0.07;
+      } else if (this.seatedBehavior === 'BOOK') {
+        this._activateExclusiveClip('Sit', 0.9);
+        leanX = 0.04;
       } else {
         this._activateExclusiveClip('Sit', 1.0);
       }
@@ -572,12 +716,22 @@ export class Passenger {
       }
     }
 
+    // Late-alighter keeps staring at PHONE until door-closing rush; other seated commuters display PHONE or BOOK according to sub-behavior!
+    const effectiveBehavior = this.willAlightLate ? 'PHONE' : this.seatedBehavior;
     const showPhone =
       this.state === 'SITTING' &&
       !this.onPlatformBench &&
       !this.inCrushTower &&
       !isFakeTell &&
-      realTellStage < 2;
+      realTellStage < 2 &&
+      effectiveBehavior === 'PHONE';
+    const showBook =
+      this.state === 'SITTING' &&
+      !this.onPlatformBench &&
+      !this.inCrushTower &&
+      !isFakeTell &&
+      realTellStage < 2 &&
+      effectiveBehavior === 'BOOK';
 
     if (this.mixer) this.mixer.update(dt);
     // HARD GUARANTEE: Whenever NOT sitting, double-check that Sit/SitDoze are disabled and legs/hips are 100% upright!
@@ -588,15 +742,22 @@ export class Passenger {
       if (standHipY !== undefined && this.bones.hips.position.y < standHipY * 0.82) {
         this.bones.hips.position.y = standHipY;
       }
-      // If active standing action hasn't straightened thigh bones yet, prevent any residual 80-deg seated thigh bend!
-      for (const k of ['upLegL', 'upLegR', 'legL', 'legR']) {
-        const bone = this.bones[k];
-        if (bone?.userData?.bindQuat && bone.quaternion.angleTo(bone.userData.bindQuat) > 0.95) {
-          bone.quaternion.slerp(bone.userData.bindQuat, 0.85);
+      // Straighten any subtle athletic knee/thigh crouch in the Idle clip when standing still (let Walk/Run play full weight 1.0 stride!)
+      if (this.activeActionName === 'Idle') {
+        for (const k of ['upLegL', 'upLegR']) {
+          const bone = this.bones[k];
+          if (bone?.userData?.bindQuat) bone.quaternion.slerp(bone.userData.bindQuat, 0.85);
+        }
+        for (const k of ['legL', 'legR']) {
+          const bone = this.bones[k];
+          if (bone?.userData?.bindQuat) bone.quaternion.slerp(bone.userData.bindQuat, 0.85);
+        }
+        if (this.bones.hips?.userData?.bindPos) {
+          this.bones.hips.position.y = THREE.MathUtils.lerp(this.bones.hips.position.y, this.bones.hips.userData.bindPos.y, 0.85);
         }
       }
     }
-    this._applyPostMixerCalibration(this.state === 'SITTING', realTellStage, isFakeTell, showPhone);
+    this._applyPostMixerCalibration(this.state === 'SITTING', realTellStage, isFakeTell, showPhone, effectiveBehavior);
 
     const xz = 1 + (1 - this.squashRatio) * 0.48;
     this.visualRoot.scale.set(xz, this.squashRatio, xz);
@@ -616,13 +777,14 @@ export class Passenger {
       if (this.bones.footL) {
         this.bones.footL.getWorldPosition(_tmpBonePos);
         const footWorldY = _tmpBonePos.y + desiredY;
-        if (footWorldY < 0.02) desiredY += 0.02 - footWorldY;
+        if (footWorldY < 0.015) desiredY += 0.015 - footWorldY;
       }
-      if (realTellStage >= 3) desiredY += Math.abs(Math.sin(this.animTime * 8.5)) * 0.025;
+      desiredY = THREE.MathUtils.clamp(desiredY, -0.18, 0.14); // Hard clamp so seated character NEVER floats in mid-air!
+      if (realTellStage >= 3) desiredY += Math.abs(Math.sin(this.animTime * 8.5)) * 0.02;
       this.visualRoot.position.y = THREE.MathUtils.lerp(savedY, desiredY, Math.min(1, dt * 20));
     } else {
-      // Strictly zero vertical offset when STANDING / WALKING!
-      this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, this.inCrushTower ? -0.1 : 0, dt * 18);
+      // Strictly zero vertical offset (feet planted on floorY = 0) when STANDING / WALKING!
+      this.visualRoot.position.y = 0;
     }
 
     this.phoneGroup.visible = showPhone;
@@ -631,6 +793,24 @@ export class Passenger {
       this.bones.rightHand.getWorldPosition(_handWorld);
       this.visualRoot.worldToLocal(_handWorld);
       this.phoneGroup.position.set(_handWorld.x + 0.025, Math.min(0.68, _handWorld.y - 0.04), _handWorld.z + 0.06);
+    }
+
+    this.bookGroup.visible = showBook;
+    if (showBook) {
+      if (this.bones.leftHand && this.bones.rightHand) {
+        this.visualRoot.updateMatrixWorld(true);
+        this.bones.leftHand.getWorldPosition(_handWorld);
+        this.bones.rightHand.getWorldPosition(_tmpBonePos);
+        _handWorld.add(_tmpBonePos).multiplyScalar(0.5);
+        this.visualRoot.worldToLocal(_handWorld);
+        this.bookGroup.position.set(
+          THREE.MathUtils.clamp(_handWorld.x, -0.1, 0.1),
+          THREE.MathUtils.clamp(_handWorld.y, 0.56, 0.74),
+          THREE.MathUtils.clamp(_handWorld.z + 0.04, 0.22, 0.36)
+        );
+      } else {
+        this.bookGroup.position.set(0, 0.68, 0.28);
+      }
     }
 
     for (const p of this.particles) {

@@ -145,6 +145,7 @@ export async function preloadCharacterModels(onProgress = null, onLatePedLoaded 
           filteredTracks.push(t);
         }
         clipJson.tracks = filteredTracks;
+        clipJson.uuid = THREE.MathUtils.generateUUID(); // CRITICAL: AnimationClip.parse requires unique UUID so Walk/Sit/Run don't collide as 'undefined' in AnimationMixer._actionsByClip!
         sharedClips.set(key, THREE.AnimationClip.parse(clipJson));
       }
     })
@@ -153,7 +154,7 @@ export async function preloadCharacterModels(onProgress = null, onLatePedLoaded 
   let cursor = 0;
   let doneCount = 0;
   const allStartFiles = [...PROP_GLBS, ...PED_MANIFEST.map((p) => p.file)];
-  const workers = Array.from({ length: 10 }, async () => {
+  const workers = Array.from({ length: 4 }, async () => {
     while (cursor < allStartFiles.length) {
       const f = allStartFiles[cursor++];
       await loadSingleGLB(baseUrl, f);
@@ -237,6 +238,7 @@ export function instantiatePedByMeta(meta) {
     footR: findBoneFlexible(root, [/righttoe_end/i, /righttoebase/i, /rightfoot/i]),
     leftArm: findBoneFlexible(root, [/leftarm$/i, /upperarm.*l/i]),
     leftForeArm: findBoneFlexible(root, [/leftforearm$/i, /forearm.*l/i]),
+    leftHand: findBoneFlexible(root, [/lefthand$/i, /hand.*l/i]),
     rightArm: findBoneFlexible(root, [/rightarm$/i, /upperarm.*r/i]),
     rightForeArm: findBoneFlexible(root, [/rightforearm$/i, /forearm.*r/i]),
     rightHand: findBoneFlexible(root, [/righthand$/i, /hand.*r/i]),
