@@ -163,19 +163,19 @@ body {
   box-shadow: 0 0 10px rgba(34, 211, 238, 0.7);
 }
 
-.mute-btn {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  z-index: 30;
-  padding: 7px 12px;
-  border-radius: 10px;
+.mute-btn-inline {
+  margin-left: 8px;
+  padding: 3px 9px;
+  border-radius: 7px;
   border: 1px solid #475569;
-  background: rgba(15, 23, 42, 0.88);
+  background: #1e293b;
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   cursor: pointer;
+}
+.mute-btn-inline:hover {
+  background: #334155;
 }
 
 .crush-gauge-box {
@@ -339,12 +339,12 @@ body {
   position: absolute;
   left: 16px;
   bottom: 16px;
-  width: 325px;
+  width: 368px;
   background: rgba(19, 24, 35, 0.92);
   backdrop-filter: blur(8px);
   border: 2px solid #3b475e;
   border-radius: 14px;
-  padding: 12px 14px;
+  padding: 12px 15px;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
   z-index: 20;
 }
@@ -392,9 +392,8 @@ body {
 .trait-desc {
   font-size: 11px;
   color: #cbd5e1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 .state-badge {
@@ -518,10 +517,9 @@ body {
 
 .skill-desc {
   font-size: 10.5px;
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #cbd5e1;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 .skill-cd {

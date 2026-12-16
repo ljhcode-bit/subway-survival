@@ -90,11 +90,15 @@ export class GameManager {
     Object.assign(this, { stationIndex: 0, survivedStations: 0, isGameOver: false, currentImpulseX: 0, shakeIntensity: 0 });
     this.scenery.setZone(STATIONS[0].zone, true);
 
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - 0.5).slice(0, 8).forEach((slotIdx, idx) => {
+    let seatedCount = 0;
+    for (const slotIdx of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - 0.5)) {
+      if (seatedCount >= 8) break;
       const slot = this.subwayCar.seatSlots[slotIdx];
-      const npc = new Passenger(this.scene, { id: `npc_${idx}`, trait: slot.isPriority && Math.random() < 0.55 ? getTraitByIndex(3) : getRandomTrait() });
-      npc.sitOnSeat(slot); this.passengers.push(npc);
-    });
+      let trait = slot.isPriority && Math.random() < 0.55 ? getTraitByIndex(3) : getRandomTrait();
+      if (trait.id === TRAIT_TYPES.GYMBRO && slot.leftSlot && slot.rightSlot && !slot.leftSlot.available && !slot.rightSlot.available) trait = getTraitByIndex(1);
+      const npc = new Passenger(this.scene, { id: `npc_${seatedCount}`, trait, x: slot.position.x, z: slot.position.z + 0.1 });
+      if (npc.sitOnSeat(slot)) { this.passengers.push(npc); seatedCount++; } else npc.dispose();
+    }
     this.player = new Passenger(this.scene, { id: 'player', isPlayer: true, isCompetitor: true, trait: getRandomTrait(), x: 0, z: 0.72 });
     this.passengers.push(this.player);
     [-3.5, -1.9, -0.8, 1.4, 3.2].forEach((bx, i) => this.passengers.push(new Passenger(this.scene, { id: `rival_${i + 1}`, isCompetitor: true, trait: getRandomTrait(), x: bx, z: 0.42 + (i % 2) * 0.52 })));
@@ -114,7 +118,10 @@ export class GameManager {
       this._sweepExhausted(); this._applyStationShrinkAndVillains();
     } else if (newPhase === PHASES.DEPART) {
       this.subwayCar.setDoorsOpen(false); this.sound.playDoorChime(); this.subwayCar.trainSpeed = 7;
-      for (const p of this.passengers) if (p.isExitingTrain && !p.isEliminated) { p.isEliminated = true; p.mesh.visible = false; }
+      for (let i = this.passengers.length - 1; i >= 0; i--) {
+        const p = this.passengers[i];
+        if (p.isExitingTrain || (!p.isCompetitor && !p.seatSlot && Math.abs(p.position.x) > 4.2)) { p.isEliminated = true; p.dispose(); this.passengers.splice(i, 1); }
+      }
       this.survivedStations++; this._checkWinOrLoss();
     }
   }
@@ -127,21 +134,19 @@ export class GameManager {
       if (p.isPlayer) setTimeout(() => { if (!this.isGameOver && this.player?.isExitingTrain) { this.player.isEliminated = true; this._endGame(false, '다리 힘이 풀려 하차 인파에 휩쓸려 내렸습니다...'); } }, 1500);
     }
   }
-
   _applyStationShrinkAndVillains() {
     const openSeats = this.subwayCar.getAvailableSeatCount();
     if (openSeats > Math.max(1, this.getAliveCompetitors().length - 1)) {
-      for (const slot of this.subwayCar.blockRandomSeats(this.survivedStations >= 1 && openSeats > 5 ? 2 : 1)) {
-        if (slot.occupant) { const v = slot.occupant; v.standUp(0.8, 2.8); this.ui.spawnFloatingText(v, '수리 중 X 폐쇄!', 'danger', 1.5); }
-      }
+      for (const s of this.subwayCar.blockRandomSeats(this.survivedStations >= 1 && openSeats > 5 ? 2 : 1)) if (s.occupant) { const v = s.occupant; v.standUp(0.8, 2.8); this.ui.spawnFloatingText(v, '수리 중 X 폐쇄!', 'danger', 1.5); }
     }
     const doorPos = this.subwayCar.doorPositions[Math.floor(Math.random() * 2)];
-    const trait = [getTraitByIndex(4), getTraitByIndex(2), getTraitByIndex(5)][Math.floor(Math.random() * 3)];
-    const newcomer = new Passenger(this.scene, { id: `v_${Date.now()}`, trait, x: doorPos.x, z: doorPos.z + 0.45 });
-    this.passengers.push(newcomer);
-    const empty = this.subwayCar.seatSlots.filter((s) => newcomer.canFitInSeat(s));
-    if (empty.length > 2) newcomer.sitOnSeat(empty[Math.floor(Math.random() * empty.length)]);
-    else newcomer.velocity.set(doorPos.x < 0 ? 2.5 : -2.5, 0, 2.2);
+    const freeSlots = this.subwayCar.seatSlots.filter((s) => !s.isBlocked && s.available);
+    if (freeSlots.length > 1) {
+      const newcomer = new Passenger(this.scene, { id: `v_${Date.now()}`, trait: [getTraitByIndex(4), getTraitByIndex(2), getTraitByIndex(5)][Math.floor(Math.random() * 3)], x: doorPos.x * 0.78, z: -0.55 });
+      this.passengers.push(newcomer);
+      const fit = freeSlots.filter((s) => newcomer.canFitInSeat(s));
+      if (fit.length) newcomer.sitOnSeat(fit[Math.floor(Math.random() * fit.length)]); else newcomer.velocity.set(doorPos.x < 0 ? 2.2 : -2.2, 0, 1.2);
+    }
   }
 
   onPassengerSeated(p, slot) {
@@ -153,14 +158,12 @@ export class GameManager {
 
   useCharacterSkill(u) { executeTraitSkill(u, this.passengers, this.subwayCar.seatSlots, this.ui, this.sound, this.addShake); }
   getAliveCompetitors() { return this.passengers.filter((p) => p.isCompetitor && !p.isEliminated); }
-
   _checkWinOrLoss() {
     if (this.isGameOver) return;
     if (!this.player || this.player.isEliminated) return this._endGame(false, '체력이 바닥나 지옥철 인파에 밀려 하차당했습니다!');
     const alive = this.getAliveCompetitors();
     if (alive.length <= 1 && alive[0] === this.player) this._endGame(true, '모든 입석 경쟁자가 내리고 지옥철 최후의 좌석 지배자가 되었습니다!');
   }
-
   _endGame(isWin, desc) {
     this.isGameOver = true;
     this.ui.showResultModal({ isWin, title: isWin ? '최후의 1인 우승!' : '강제 하차 (게임 오버)', desc, statsText: `버틴 정거장: ${this.survivedStations}개 역 | 특성: ${this.player?.trait.emoji} ${this.player?.trait.name}` });
@@ -220,15 +223,13 @@ export class GameManager {
     if (p.seatSlot || p.isHoldingStrap) return;
     let mx = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
     let mz = (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0) - (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0);
-    if (mx || mz) {
-      const len = Math.hypot(mx, mz);
-      mx /= len; mz /= len;
-      const spd = p.trait.speed * (p.isExhausted ? 0.32 : 1) * (p.stunTimer > 0 ? 0.45 : 1) * (p.charmSlowTimer > 0 ? 0.35 : 1);
-      if (p.trait.id === TRAIT_TYPES.DRUNK) mx += Math.sin(p.animTime * 5.2) * 0.28;
-      p.velocity.x = THREE.MathUtils.lerp(p.velocity.x, mx * spd, dt * 18);
-      p.velocity.z = THREE.MathUtils.lerp(p.velocity.z, mz * spd, dt * 18);
-      p.facingAngle = Math.atan2(mx, mz);
-    }
+    if (!mx && !mz) return;
+    const len = Math.hypot(mx, mz); mx /= len; mz /= len;
+    const spd = p.trait.speed * (p.isExhausted ? 0.32 : 1) * (p.stunTimer > 0 ? 0.45 : 1) * (p.charmSlowTimer > 0 ? 0.35 : 1);
+    if (p.trait.id === TRAIT_TYPES.DRUNK) mx += Math.sin(p.animTime * 5.2) * 0.28;
+    p.velocity.x = THREE.MathUtils.lerp(p.velocity.x, mx * spd, dt * 18);
+    p.velocity.z = THREE.MathUtils.lerp(p.velocity.z, mz * spd, dt * 18);
+    p.facingAngle = Math.atan2(mx, mz);
   }
 
   _refreshUI(dt) {

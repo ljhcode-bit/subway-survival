@@ -43,11 +43,19 @@ export class SceneryManager {
       const holder = new THREE.Group();
       holder.position.set(-18 + i * 5.2, 0.7, -6.2);
 
-      const tunnelBox = new THREE.Mesh(
-        new THREE.BoxGeometry(1.8, 0.9, 0.15),
-        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x38bdf8 : 0x34d399 })
+      const tunnelBox = new THREE.Group();
+      const pipeTop = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 5.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 })
       );
-      tunnelBox.position.y = 1.25;
+      pipeTop.rotation.z = Math.PI / 2;
+      pipeTop.position.y = 1.65;
+      const exitFixture = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.16, 0.12),
+        new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0x10b981 : 0xfef3c7 })
+      );
+      exitFixture.position.y = 1.25;
+      tunnelBox.add(pipeTop, exitFixture);
 
       const boatGroup = new THREE.Group();
       const hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.35, 0.7), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));

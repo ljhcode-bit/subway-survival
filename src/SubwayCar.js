@@ -43,7 +43,7 @@ export class SubwayCar {
   _buildStructure() {
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(this.carWidth, 0.22, this.carDepth),
-      new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.62, metalness: 0.15 })
+      new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.36, metalness: 0.22 })
     );
     floor.position.set(0, -0.11, 0);
     floor.receiveShadow = true;
@@ -114,9 +114,12 @@ export class SubwayCar {
       };
       const leftLeaf = makeLeaf(-1);
       const rightLeaf = makeLeaf(1);
-      const threshold = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.32), new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.4 }));
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.58, 0.44),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.28, transparent: true, opacity: 0.9 })
+      );
       threshold.rotation.x = -Math.PI / 2;
-      threshold.position.set(0, 0.01, 0.3);
+      threshold.position.set(0, 0.012, 0.36);
       pair.add(leftLeaf, rightLeaf, threshold);
       this.group.add(pair);
       this.doors.push({ leftLeaf, rightLeaf, threshold });
@@ -235,7 +238,7 @@ export class SubwayCar {
     this.swayTime += dt;
     this.doorOpenRatio = THREE.MathUtils.lerp(this.doorOpenRatio, this.targetDoorOpen, dt * 6.5);
     const slide = this.doorOpenRatio * 0.72;
-    for (const d of this.doors) { d.leftLeaf.position.x = -slide; d.rightLeaf.position.x = slide; d.threshold.material.opacity = 0.2 + this.doorOpenRatio * 0.55; }
+    for (const d of this.doors) { d.leftLeaf.position.x = -slide; d.rightLeaf.position.x = slide; }
     const angle = Math.sin(this.swayTime * 4.5) * 0.06 * (this.trainSpeed / 18) - THREE.MathUtils.clamp(impulseX * 0.08, -0.65, 0.65);
     for (const strap of this.handStraps) strap.rotation.z = THREE.MathUtils.lerp(strap.rotation.z, angle, dt * 10);
     const pulse = 0.42 + Math.sin(this.swayTime * 6) * 0.25;

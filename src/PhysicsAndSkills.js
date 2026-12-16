@@ -54,7 +54,7 @@ export function resolveAislePhysics(passengers, bounds, dt) {
   }
 
   for (const p of standing) {
-    const r = p.collisionRadius * 0.8;
+    const r = p.collisionRadius * 0.85;
     if (p.position.x < bounds.minX + r) {
       p.position.x = bounds.minX + r;
       p.velocity.x *= -0.35;
@@ -62,7 +62,7 @@ export function resolveAislePhysics(passengers, bounds, dt) {
       p.position.x = bounds.maxX - r;
       p.velocity.x *= -0.35;
     }
-    p.position.z = THREE.MathUtils.clamp(p.position.z, bounds.minZ + r, bounds.maxZ - r);
+    p.position.z = THREE.MathUtils.clamp(p.position.z, bounds.minZ + r, Math.min(1.22, bounds.maxZ - r));
   }
 }
 

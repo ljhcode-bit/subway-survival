@@ -188,6 +188,8 @@ export class Passenger {
     }
 
     const inCrisis = this.isCompetitor && this.stamina <= 30 && !isSeated;
+    const isPanicExpr = inCrisis || this.inCrushTower || this.stress >= 58 || this.stunTimer > 0 || this.numbness >= 80;
+    this.rig?.setPanicFace?.(isPanicExpr);
     for (const sw of this.sweatDrops) {
       sw.mesh.visible = inCrisis;
       if (inCrisis) {
@@ -200,8 +202,8 @@ export class Passenger {
     let [targetY, leanX, leanZ, headPitch, headYaw] = [0, 0, 0, 0, 0];
     if (isSeated) {
       [targetY, headPitch, headYaw, leanX] = showingTell
-        ? [0.18 + Math.abs(Math.sin(this.animTime * 10)) * 0.05, -0.22, Math.sin(this.animTime * 3.6) * 0.48, 0.14]
-        : [0.13, 0.34, 0, 0];
+        ? [0.06 + Math.abs(Math.sin(this.animTime * 10)) * 0.05, -0.22, Math.sin(this.animTime * 3.6) * 0.48, 0.12]
+        : [0.01, 0.16, 0, 0];
       if (!showingTell && this.trait.id === TRAIT_TYPES.IDOL) {
         leanZ = this.seatSlot.leftSlot?.occupant ? 0.16 : this.seatSlot.rightSlot?.occupant ? -0.16 : 0;
       }

@@ -60,7 +60,12 @@ export class BotAI {
 
       if (!bot.isCompetitor) {
         if (!bot.seatSlot) {
-          this._steerTowards(bot, bot.position.x < 0 ? -4.8 : 4.8, 1.3, dt, 0.75);
+          if (phase === 'STOP') {
+            bot.isExitingTrain = true;
+          } else {
+            const standX = ((bot.id.charCodeAt(bot.id.length - 1) % 7) - 3) * 1.15;
+            this._steerTowards(bot, standX, 0.35, dt, 0.72);
+          }
         }
         continue;
       }
