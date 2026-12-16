@@ -99,9 +99,11 @@ export class GameManager {
 
     this.player = new Passenger(this.scene, { id: 'player', isPlayer: true, isCompetitor: true, trait: getRandomTrait(), x: -0.4, z: 0.18 });
     this.passengers.push(this.player);
-    [-3.2, -1.7, 0.8, 2.2, 3.3].forEach((bx, i) =>
-      this.passengers.push(new Passenger(this.scene, { id: `rival_${i + 1}`, isCompetitor: true, trait: getRandomTrait(), x: bx, z: i % 2 === 0 ? -0.28 : 0.32 }))
-    );
+    [-3.2, -1.7, 0.8, 2.2, 3.3].forEach((bx, i) => {
+      const rival = new Passenger(this.scene, { id: `rival_${i + 1}`, isCompetitor: true, trait: getRandomTrait(), x: bx, z: i % 2 === 0 ? -0.28 : 0.32 });
+      rival.skillCooldownTimer = 3.5 + i * 0.6;
+      this.passengers.push(rival);
+    });
     this._enterPhase(PHASES.DRIVE);
   }
 

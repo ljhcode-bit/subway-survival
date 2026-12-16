@@ -7,7 +7,6 @@ const loader = new GLTFLoader();
 const glbCache = new Map();
 const sharedClips = new Map();
 
-// 20 Authentic Meshy PBR Rigged Korean Commuters (1.56m ~ 1.87m, 0% primitive shapes!)
 export const PED_MANIFEST = [
   { id: 'ped_01', file: 'peds/ped_01.glb', gender: 'M', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.74 },
   { id: 'ped_02', file: 'peds/ped_02.glb', gender: 'F', role: 'office',  trait: TRAIT_TYPES.OFFICE, h: 1.65 },
@@ -32,6 +31,14 @@ export const PED_MANIFEST = [
 ];
 
 const PROP_GLBS = ['seat_bench.glb', 'hand_strap.glb', 'suitcase.glb', 'cart.glb'];
+// Exclude Head/Neck tracks from shared clips so per-ped Meshy Head bind rolls (e.g. ped_05, ped_14) never twist!
+const HEAD_TRACK_BLOCKLIST = new Set([
+  'mixamorigHead',
+  'mixamorigNeck',
+  'mixamorigHeadTop_End',
+  'headfront',
+]);
+
 let deckPool = [];
 
 export function resetUniqueCommuterDeck() {
@@ -58,7 +65,7 @@ function optimizeMaterialVRAM(mat) {
       c.width = maxDim;
       c.height = maxDim;
       c.getContext('2d').drawImage(img, 0, 0, maxDim, maxDim);
-      if (typeof img.close === 'function') img.close(); // Release 2K ImageBitmap GPU memory immediately!
+      if (typeof img.close === 'function') img.close();
       tex.image = c;
       tex.needsUpdate = true;
     }
@@ -70,7 +77,7 @@ function optimizeMaterialVRAM(mat) {
   downsample(mat.metalnessMap, 256);
 }
 
-export async function preloadCharacterModels() {
+export async function preloadCharacterModels(onProgress = null) {
   const baseUrl = import.meta.env.BASE_URL || './';
   const allFiles = [...PED_MANIFEST.map((p) => p.file), ...PROP_GLBS];
 
@@ -78,20 +85,22 @@ export async function preloadCharacterModels() {
     .then((r) => r.json())
     .then((bundle) => {
       for (const [key, clipJson] of Object.entries(bundle)) {
+        const filteredTracks = [];
         for (const t of clipJson.tracks) {
           const dotIdx = t.name.lastIndexOf('.');
           const nodeName = THREE.PropertyBinding.sanitizeNodeName(t.name.slice(0, dotIdx));
+          if (HEAD_TRACK_BLOCKLIST.has(nodeName)) continue;
           t.name = `${nodeName}${t.name.slice(dotIdx)}`;
+          filteredTracks.push(t);
         }
+        clipJson.tracks = filteredTracks;
         sharedClips.set(key, THREE.AnimationClip.parse(clipJson));
       }
     })
     .catch((err) => console.error('Failed loading shared Meshy clips:', err));
 
-  // Controlled 6-worker concurrency pool with live HUD progress indicator
   let cursor = 0;
   let doneCount = 0;
-  const phaseEl = typeof document !== 'undefined' ? document.getElementById('phase-pill') : null;
   const loadOne = (file) =>
     new Promise((resolve) => {
       loader.load(
@@ -112,13 +121,14 @@ export async function preloadCharacterModels() {
           });
           glbCache.set(file, { scene: gltf.scene, animations: gltf.animations || [], rawBox });
           doneCount++;
-          if (phaseEl) phaseEl.textContent = `3D 승객 로딩 ${doneCount}/${allFiles.length}`;
+          onProgress?.(doneCount, allFiles.length);
           resolve(gltf.scene);
         },
         undefined,
         (err) => {
           console.error('Missing authentic GLB:', file, err);
           doneCount++;
+          onProgress?.(doneCount, allFiles.length);
           resolve(null);
         }
       );
@@ -150,15 +160,31 @@ function drawUniquePedMeta(trait, customPersona) {
 function instantiateNormalizedPed(meta) {
   const entry = glbCache.get(meta.file);
   const container = new THREE.Group();
-  if (!entry) return { container, root: null, mixer: null, actions: {}, worldHeight: meta.h };
+  if (!entry) return { container, root: null, mixer: null, actions: {}, bones: {}, scale: 1, worldHeight: meta.h };
 
   const root = SkeletonUtils.clone(entry.scene);
   const rawMinY = entry.rawBox.min.y;
   const rawH = Math.max(0.2, entry.rawBox.max.y - rawMinY);
   const scale = meta.h / rawH;
   root.scale.setScalar(scale);
-  root.position.y = -rawMinY * scale; // Align shoe soles strictly to cabin floor y = 0!
+  root.position.y = -rawMinY * scale;
   container.add(root);
+
+  // Cache key Mixamo bones & store each ped's authentic bind-pose Head/Neck quaternions BEFORE mixer mutates them!
+  const bones = {
+    hips: root.getObjectByName('mixamorigHips') || null,
+    spine: root.getObjectByName('mixamorigSpine') || null,
+    neck: root.getObjectByName('mixamorigNeck') || null,
+    head: root.getObjectByName('mixamorigHead') || null,
+    upLegL: root.getObjectByName('mixamorigLeftUpLeg') || null,
+    legL: root.getObjectByName('mixamorigLeftLeg') || null,
+    upLegR: root.getObjectByName('mixamorigRightUpLeg') || null,
+    legR: root.getObjectByName('mixamorigRightLeg') || null,
+    rightHand: root.getObjectByName('mixamorigRightHand') || null,
+    rightArm: root.getObjectByName('mixamorigRightArm') || null,
+  };
+  if (bones.head) bones.head.userData.bindQuat = bones.head.quaternion.clone();
+  if (bones.neck) bones.neck.userData.bindQuat = bones.neck.quaternion.clone();
 
   const mixer = new THREE.AnimationMixer(root);
   const actions = {};
@@ -167,8 +193,8 @@ function instantiateNormalizedPed(meta) {
   if (idleClip) actions.Idle = mixer.clipAction(idleClip);
   if (sharedClips.has('Walk')) actions.Walk = mixer.clipAction(sharedClips.get('Walk'));
   if (sharedClips.has('Run')) actions.Run = mixer.clipAction(sharedClips.get('Run'));
-  const sitKey = meta.gender === 'F' ? 'SitFemale' : 'SitMale';
-  if (sharedClips.has(sitKey)) actions.Sit = mixer.clipAction(sharedClips.get(sitKey));
+  // Use SitMale horizontal-thigh chair clip as base for clean 85-deg bench silhouette on both M/F!
+  if (sharedClips.has('SitMale')) actions.Sit = mixer.clipAction(sharedClips.get('SitMale'));
   if (sharedClips.has('SitDoze')) actions.SitDoze = mixer.clipAction(sharedClips.get('SitDoze'));
 
   if (actions.Idle) {
@@ -177,7 +203,7 @@ function instantiateNormalizedPed(meta) {
     root.updateMatrixWorld(true);
   }
 
-  return { container, root, mixer, actions, worldHeight: meta.h };
+  return { container, root, mixer, actions, bones, scale, worldHeight: meta.h };
 }
 
 export function createCharacterVisual(trait, customPersona = null) {
@@ -187,6 +213,8 @@ export function createCharacterVisual(trait, customPersona = null) {
     container: built.container,
     mixer: built.mixer,
     actions: built.actions,
+    bones: built.bones,
+    modelScale: built.scale,
     pedMeta: meta,
     appearanceSignature: meta.id,
     heightScale: meta.h / 1.74,

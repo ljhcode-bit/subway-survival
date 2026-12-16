@@ -14,6 +14,14 @@ function makeFloorMeDecal() {
   return tex;
 }
 
+const _qThighSit = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.34);
+const _qKneeSit = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.30);
+const _qFemAdductL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.07);
+const _qFemAdductR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.07);
+const _qLookYaw = new THREE.Quaternion();
+const _vAxisY = new THREE.Vector3(0, 1, 0);
+const _handWorld = new THREE.Vector3();
+
 export class Passenger {
   constructor(scene, options = {}) {
     this.scene = scene;
@@ -62,6 +70,8 @@ export class Passenger {
     this.sweatDrops = [];
     this.mixer = null;
     this.actions = {};
+    this.bones = {};
+    this.modelScale = 1.85;
     this.activeActionName = '';
 
     this._buildOverlays();
@@ -73,16 +83,18 @@ export class Passenger {
   }
 
   _buildOverlays() {
+    // Smartphone mesh dynamically tracked to `mixamorigRightHand` bone!
     this.phoneGroup = new THREE.Group();
-    this.phoneGroup.position.set(0, 0.86, 0.34);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.15, 0.015), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.012), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 }));
     const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.078, 0.125),
-      new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: 2.1 })
+      new THREE.PlaneGeometry(0.066, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 1.9 })
     );
-    screen.position.set(0, 0.004, 0.009);
-    body.rotation.x = screen.rotation.x = -0.58;
+    screen.position.set(0, 0.003, 0.007);
+    body.rotation.set(-0.75, 0.15, 0.1);
+    screen.rotation.set(-0.75, 0.15, 0.1);
     this.phoneGroup.add(body, screen);
+    this.phoneGroup.visible = false;
     this.visualRoot.add(this.phoneGroup);
 
     this.effectGroup = new THREE.Group();
@@ -136,6 +148,8 @@ export class Passenger {
     this.modelContainer = built.container;
     this.mixer = built.mixer;
     this.actions = built.actions;
+    this.bones = built.bones || {};
+    this.modelScale = built.modelScale || 1.85;
     this.pedMeta = built.pedMeta;
     this.appearanceSignature = built.appearanceSignature;
     this.heightScale = built.heightScale;
@@ -155,16 +169,27 @@ export class Passenger {
         this.particles.push({ mesh: m, offset: i * 1.3 });
       }
     }
+
+    if (this.seatSlot) {
+      this._switchClip('Sit', 1.0, true);
+      this._applyPostMixerCalibration(true, false, false);
+    }
   }
 
-  _switchClip(name, timeScale = 1.0) {
+  _switchClip(name, timeScale = 1.0, instant = false) {
     if (!this.mixer || !this.actions[name]) return;
     const next = this.actions[name];
     next.timeScale = timeScale;
-    if (this.activeActionName === name) return;
+    if (this.activeActionName === name && !instant) return;
     const prev = this.actions[this.activeActionName];
-    next.reset().setEffectiveWeight(1).play();
-    if (prev && prev !== next) prev.crossFadeTo(next, 0.22, false);
+    if (instant) {
+      if (prev && prev !== next) prev.stop();
+      next.reset().setEffectiveWeight(1).play();
+      this.mixer.update(0.033);
+    } else {
+      next.reset().setEffectiveWeight(1).play();
+      if (prev && prev !== next) prev.crossFadeTo(next, 0.18, false);
+    }
     this.activeActionName = name;
   }
 
@@ -185,8 +210,13 @@ export class Passenger {
     this.isHoldingStrap = false;
     this.velocity.set(0, 0, 0);
     const yaw = slot.facingYaw ?? 0;
-    this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.20);
+    // Align pelvis ON TOP of SeatCushion (seatSurfaceY = 0.455m, cushionFrontZ = +0.32m) so thighs rest visibly on cushion and calves clear front edge!
+    this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.15);
     this.facingAngle = yaw;
+    this.mesh.position.copy(this.position);
+    this.visualRoot.rotation.set(0, yaw, 0);
+    this._switchClip('Sit', 1.0, true);
+    this._applyPostMixerCalibration(true, false, false);
     return true;
   }
 
@@ -198,6 +228,7 @@ export class Passenger {
     this.fakeBaitTimer = 0;
     this.position.set(old.position.x, 0, old.position.z + dirZ * pushDist);
     this.velocity.set((Math.random() - 0.5) * 1.0, 0, dirZ * impulseMag);
+    this._switchClip('Idle', 1.0, true);
   }
 
   updateGaugesAndVisuals(dt, callbacks = {}) {
@@ -266,13 +297,45 @@ export class Passenger {
     this._updateAnimationMixer(dt);
   }
 
+  _applyPostMixerCalibration(isSeated, isRealTell, isFakeTell) {
+    const b = this.bones;
+    if (!b) return;
+
+    // 1. Seated 82~88 deg Knee & Hip Calibration so pelvis rests flush on seatSurfaceY (0.455m) and soles touch floorY (0.0m)!
+    if (isSeated && b.hips && b.upLegL && b.upLegR && b.legL && b.legR) {
+      b.hips.position.y = 0.292;
+      b.upLegL.quaternion.multiply(_qThighSit);
+      b.upLegR.quaternion.multiply(_qThighSit);
+      if (this.pedMeta?.gender === 'F') {
+        b.upLegL.quaternion.multiply(_qFemAdductL);
+        b.upLegR.quaternion.multiply(_qFemAdductR);
+      }
+      b.legL.quaternion.multiply(_qKneeSit);
+      b.legR.quaternion.multiply(_qKneeSit);
+    }
+
+    // 2. Clamp Head & Neck rotation relative to each ped's authentic bindQuat (prevents ped_05 / ped_14 neck twist!)
+    for (const bone of [b.neck, b.head]) {
+      if (bone && bone.userData?.bindQuat) {
+        const bindQ = bone.userData.bindQuat;
+        const ang = bindQ.angleTo(bone.quaternion);
+        if (ang > 0.11) {
+          bone.quaternion.copy(bindQ).slerp(bone.quaternion, 0.11 / ang);
+        }
+      }
+    }
+    if (isRealTell && b.neck && b.neck.userData?.bindQuat) {
+      _qLookYaw.setFromAxisAngle(_vAxisY, Math.sin(this.animTime * 3.4) * 0.24);
+      b.neck.quaternion.copy(b.neck.userData.bindQuat).multiply(_qLookYaw);
+    }
+  }
+
   _updateAnimationMixer(dt) {
     const isSeated = this.seatSlot !== null;
     const isRealTell = isSeated && this.isShowingTell && this.willAlightReal;
     const isFakeTell = isSeated && ((this.isShowingTell && this.willAlightFake) || this.fakeBaitTimer > 0);
     const anyTell = isRealTell || isFakeTell;
 
-    this.phoneGroup.visible = isSeated && !this.onPlatformBench && !anyTell && !this.inCrushTower;
     this.stunEffect.visible = this.stunTimer > 0;
     if (this.stunEffect.visible) this.stunEffect.rotation.y += dt * 7.5;
 
@@ -291,24 +354,22 @@ export class Passenger {
       }
     }
 
-    // Pure Meshy Official AnimationMixer State Machine (ZERO manual bone angle overwrites!)
     const speed = this.velocity.length();
-    const isFem = this.pedMeta?.gender === 'F';
     let targetY = 0;
     let leanX = 0;
 
     if (isSeated) {
-      const seatBaseY = isFem ? -0.21 : -0.15;
+      const seatOffset = Math.max(0.01, 0.53 - 0.285 * this.modelScale);
       if (isFakeTell && this.actions.SitDoze) {
         this._switchClip('SitDoze', 1.15);
-        targetY = seatBaseY;
+        targetY = seatOffset;
       } else if (isRealTell) {
-        this._switchClip('Sit', 1.85);
-        targetY = seatBaseY + Math.abs(Math.sin(this.animTime * 7.5)) * 0.025;
-        leanX = 0.11;
+        this._switchClip('Sit', 1.75);
+        targetY = seatOffset + Math.abs(Math.sin(this.animTime * 7.5)) * 0.022;
+        leanX = 0.12;
       } else {
         this._switchClip('Sit', 1.0);
-        targetY = seatBaseY;
+        targetY = seatOffset;
       }
       this.visualRoot.position.x = this.numbness > 65 ? Math.sin(this.animTime * 38) * 0.02 : 0;
     } else {
@@ -330,17 +391,28 @@ export class Passenger {
     }
 
     if (this.mixer) this.mixer.update(dt);
+    this._applyPostMixerCalibration(isSeated, isRealTell, isFakeTell);
 
     const xz = 1 + (1 - this.squashRatio) * 0.48;
     this.visualRoot.scale.set(xz, this.squashRatio, xz);
-    this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, targetY, dt * 12);
+    this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, targetY, dt * 14);
     this.visualRoot.rotation.set(THREE.MathUtils.lerp(this.visualRoot.rotation.x, leanX, dt * 8), this.facingAngle, 0);
+    this.mesh.position.copy(this.position);
+
+    // 3. Lock Smartphone directly onto RightHand bone position on Seated Lap (pocketed when standing/walking/alighting!)
+    const showPhone = isSeated && !this.onPlatformBench && !anyTell && !this.inCrushTower;
+    this.phoneGroup.visible = showPhone;
+    if (showPhone && this.bones.rightHand) {
+      this.visualRoot.updateMatrixWorld(true);
+      this.bones.rightHand.getWorldPosition(_handWorld);
+      this.visualRoot.worldToLocal(_handWorld);
+      this.phoneGroup.position.set(_handWorld.x + 0.03, _handWorld.y + 0.035, _handWorld.z + 0.045);
+    }
 
     for (const p of this.particles) {
       const t = this.animTime * 2.4 + p.offset;
       p.mesh.position.set(Math.cos(t) * 0.34, 0.85 + ((t * 0.35) % 0.72), Math.sin(t) * 0.34);
     }
-    this.mesh.position.copy(this.position);
   }
 
   dispose() {

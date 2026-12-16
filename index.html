@@ -26,6 +26,20 @@
       <div id="vignette-overlay"></div>
       <div id="floating-layer"></div>
 
+      <!-- Line 2 Preload Overlay (Prevents empty cabin flash before 20 Meshy GLBs finish loading) -->
+      <div id="loading-overlay">
+        <div class="loading-box">
+          <div class="loading-header">
+            <span class="line2-official-logo">2</span>
+            <span class="loading-title">2호선 출발 준비 중</span>
+          </div>
+          <div class="loading-track">
+            <div id="loading-bar-fill" class="loading-bar-fill" style="width: 0%"></div>
+          </div>
+          <div id="loading-pct" class="loading-pct">실사 승객 탑승 중... 0%</div>
+        </div>
+      </div>
+
       <!-- 1. Authentic Seoul Metro Line 2 Dark-Slate Metal LCD Destination Display -->
       <header id="top-pill">
         <div class="lcd-main-row">
