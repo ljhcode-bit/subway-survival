@@ -83,7 +83,7 @@ function findBlender() {
 await tryMeshyFetch();
 const blenderExe = findBlender();
 if (blenderExe) {
-  const pyScript = path.join(ROOT, 'scripts', 'blender_process.py');
+  const pyScript = path.join(ROOT, 'scripts', 'build_clay_glb.py');
   execFileSync(blenderExe, ['--background', '--factory-startup', '--python', pyScript], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });

@@ -63,7 +63,20 @@ export class PlatformStation {
     const safetyLine = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.02, 0.18), makeClayMat(0xfacc15));
     safetyLine.position.set(0, 0.025, -2.72);
 
-    // Tiled station back wall & green Line 2 stripe + Station Name Pillars
+    // Opposite Seongsu 7-Seat High-Density Transfer Train Shell across the island platform (Z = -5.85)!
+    this.transferCarGroup = new THREE.Group();
+    const trShell = new THREE.Mesh(new THREE.BoxGeometry(13.6, 2.5, 1.3), makeClayMat(0xece8df));
+    trShell.position.set(0, 1.25, -6.15);
+    const trStripe = new THREE.Mesh(new THREE.BoxGeometry(13.7, 0.22, 1.34), makeClayMat(0x22c55e));
+    trStripe.position.set(0, 1.15, -6.15);
+    [-4.95, 4.95].forEach((dx) => {
+      const portal = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 2.15), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 }));
+      portal.position.set(dx, 1.1, -5.48);
+      this.transferCarGroup.add(portal);
+    });
+    this.transferCarGroup.add(trShell, trStripe);
+    this.transferCarGroup.visible = false;
+    this.group.add(this.transferCarGroup);
     const tileWall = new THREE.Mesh(new THREE.BoxGeometry(16.5, 2.75, 0.22), makeClayMat(0xe2e8f0));
     tileWall.position.set(0, 1.35, -5.45);
     const greenBand = new THREE.Mesh(new THREE.BoxGeometry(16.55, 0.28, 0.25), makeClayMat(0x22c55e));
@@ -131,13 +144,15 @@ export class PlatformStation {
     });
   }
 
-  arriveAtStation(stationName) {
+  arriveAtStation(stationName, isTransfer = false) {
     this.signMat.map.dispose();
-    this.signMat.map = makeStationSignTexture(stationName);
+    this.signMat.map = makeStationSignTexture(isTransfer ? `${stationName} 환승` : stationName);
     this.signMat.needsUpdate = true;
+    this.isTransferMode = isTransfer;
+    if (this.transferCarGroup) this.transferCarGroup.visible = isTransfer;
     this.isDocked = true;
     this.group.visible = true;
-    this.currentX = 14;
+    this.currentX = 12;
     this.targetX = 0;
   }
 

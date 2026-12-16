@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { PHASES } from './Config.js';
 import { SubwayCar } from './SubwayCar.js';
 import { PlatformStation } from './PlatformStation.js';
 import { SceneryManager } from './SceneryManager.js';
@@ -10,8 +12,7 @@ import { preloadCharacterModels } from './AssetLoader.js';
 const canvas = document.getElementById('subway-canvas');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x261829);
-scene.fog = new THREE.Fog(0x261829, 26, 52);
+scene.background = new THREE.Color(0x161922);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -19,38 +20,48 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 0.82;
 
-// Diagonal 35~40° Quasi-Isometric 3/4 Telephoto View (FOV 33) at (-10.8, 11.4, 12.6)
-// Captures Dual Facing Benches + Open Doors & Outside Platform Bench + Han River Bridge + Bottom-Right Gravel Track!
-const camera = new THREE.PerspectiveCamera(33, window.innerWidth / window.innerHeight, 0.1, 120);
-const baseCamPos = new THREE.Vector3(-10.8, 11.4, 12.6);
-const lookTarget = new THREE.Vector3(0.45, 0.65, -0.55);
-camera.position.copy(baseCamPos);
-camera.lookAt(lookTarget);
+// Studio Softbox PBR Environment Reflection (RoomEnvironment + PMREMGenerator) for metallic poles & glossy vinyl clay!
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+pmremGenerator.dispose();
 
-// Warm Toy/Claymation Miniature Lighting
-const ambientLight = new THREE.AmbientLight(0xffe4c4, 1.15);
+// Surgery 1: Ultra Close-Up 2.8x Interior Follow Camera (FOV 31)!
+// Characters occupy 22~28% of screen height so 512px clay expressions, bags & outfits are crystal-clear, with ZERO exterior track void!
+const camera = new THREE.PerspectiveCamera(31, window.innerWidth / window.innerHeight, 0.1, 80);
+const closeOffset = new THREE.Vector3(-1.85, 2.72, 4.95);
+const wideOffset = new THREE.Vector3(-2.65, 4.45, 7.65);
+const curCamPos = new THREE.Vector3(0, 3.2, 5.2);
+const curLookAt = new THREE.Vector3(0, 0.85, -0.65);
+camera.position.copy(curCamPos);
+camera.lookAt(curLookAt);
+
+const ambientLight = new THREE.AmbientLight(0xffd8b5, 0.48);
 scene.add(ambientLight);
 
-const hemiLight = new THREE.HemisphereLight(0xfff7ed, 0x334155, 0.72);
-hemiLight.position.set(0, 14, 0);
+const hemiLight = new THREE.HemisphereLight(0xfffaf0, 0x1e293b, 0.35);
+hemiLight.position.set(0, 10, 0);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xffa066, 2.25);
-dirLight.position.set(-8, 13, 9);
+const dirLight = new THREE.DirectionalLight(0xff8c42, 1.55);
+dirLight.position.set(-4, 6.2, -9.5);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
-dirLight.shadow.camera.left = -10;
-dirLight.shadow.camera.right = 10;
-dirLight.shadow.camera.top = 7;
-dirLight.shadow.camera.bottom = -7;
+dirLight.shadow.camera.left = -7.5;
+dirLight.shadow.camera.right = 7.5;
+dirLight.shadow.camera.top = 5.5;
+dirLight.shadow.camera.bottom = -5.5;
 dirLight.shadow.bias = -0.0005;
 scene.add(dirLight);
 
-const interiorPts = [-3.4, 0, 3.4].map((lx) => {
-  const pt = new THREE.PointLight(0xfff3e0, 0.75, 13);
-  pt.position.set(lx, 2.55, 0);
+const frontFill = new THREE.DirectionalLight(0xfff5eb, 0.45);
+frontFill.position.set(-2, 4.5, 7.5);
+scene.add(frontFill);
+
+const interiorPts = [-3.2, 0, 3.2].map((lx) => {
+  const pt = new THREE.PointLight(0xfff1dc, 0.85, 11);
+  pt.position.set(lx, 2.55, 0.1);
   scene.add(pt);
   return pt;
 });
@@ -62,22 +73,17 @@ const uiManager = new UIManager(camera);
 const soundManager = new SoundManager();
 const gameManager = new GameManager(scene, subwayCar, platformStation, sceneryManager, uiManager, soundManager);
 
-// Rotate scenery backdrop slightly so it frames the diagonal isometric camera cleanly without sky gaps!
-sceneryManager.group.rotation.y = -0.36;
-sceneryManager.group.position.set(2.2, -0.3, -1.5);
-
 preloadCharacterModels().then(() => {
   gameManager.startNewGame();
 });
 
+let aspectScale = 1.0;
 function updateCameraFraming() {
   const aspect = window.innerWidth / window.innerHeight;
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-
-  const zoomScale = aspect < 1.58 ? 1.58 / Math.max(0.82, aspect) : 1.0;
-  baseCamPos.set(-9.6 * zoomScale, 10.6 * zoomScale, 11.8 * zoomScale);
+  aspectScale = aspect < 1.35 ? 1.12 : 1.0;
 }
 window.addEventListener('resize', updateCameraFraming);
 updateCameraFraming();
@@ -92,25 +98,44 @@ function animate() {
 
   gameManager.update(dt);
 
-  const inBattle = gameManager.player && gameManager.crushManager.hasActivePlayerBattle(gameManager.player);
-  const targetFov = inBattle ? 29.0 : 33.0;
+  const p = gameManager.player;
+  const isTransfer = gameManager.phase === PHASES.TRANSFER;
+  const isPlayerOutOnPlatform = p && (p.onPlatformBench || p.position.z < -2.15);
+  const useWide = isTransfer || isPlayerOutOnPlatform;
+  const inBattle = p && gameManager.crushManager.hasActivePlayerBattle(p);
+
+  const targetFov = inBattle ? 27.5 : useWide ? 35.0 : 30.5;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6);
     camera.updateProjectionMatrix();
   }
 
-  const speedRatio = subwayCar.trainSpeed / 19;
-  const rumbleY = Math.sin(elapsed * 24) * 0.011 * speedRatio;
-  const shake = gameManager.shakeIntensity;
-  const jX = shake > 0.01 ? (Math.random() - 0.5) * shake * 0.35 : 0;
-  const jY = shake > 0.01 ? (Math.random() - 0.5) * shake * 0.28 : 0;
-  const pX = gameManager.player ? gameManager.player.position.x * 0.14 : 0;
-  const pZ = gameManager.player ? gameManager.player.position.z * 0.12 : 0;
+  // Clamp follow X so side walls always seal the screen edges (no outside void!)
+  const followX = p ? THREE.MathUtils.clamp(p.position.x, -3.15, 3.65) : 0;
+  const followZ = useWide ? -2.2 : p ? THREE.MathUtils.clamp(p.position.z * 0.35, -0.45, 0.4) : 0;
+  const off = useWide ? wideOffset : closeOffset;
 
-  camera.position.x = THREE.MathUtils.lerp(camera.position.x, baseCamPos.x + pX, dt * 6) + jX;
-  camera.position.y = baseCamPos.y + rumbleY + jY;
-  camera.position.z = THREE.MathUtils.lerp(camera.position.z, baseCamPos.z + pZ, dt * 6);
-  camera.lookAt(0.35 + pX * 0.45, 0.58, -0.55 + pZ * 0.4);
+  const speedRatio = subwayCar.trainSpeed / 19;
+  const rumbleY = Math.sin(elapsed * 24) * 0.008 * speedRatio;
+  const shake = gameManager.shakeIntensity;
+  const jX = shake > 0.01 ? (Math.random() - 0.5) * shake * 0.25 : 0;
+  const jY = shake > 0.01 ? (Math.random() - 0.5) * shake * 0.2 : 0;
+
+  const desiredPos = new THREE.Vector3(
+    followX + off.x * aspectScale,
+    off.y * aspectScale + rumbleY,
+    followZ + off.z * aspectScale
+  );
+  const desiredLook = new THREE.Vector3(
+    followX + 0.32,
+    useWide ? 0.85 : 0.96,
+    useWide ? -2.45 : -0.78 + followZ * 0.35
+  );
+
+  curCamPos.lerp(desiredPos, dt * 6.5);
+  curLookAt.lerp(desiredLook, dt * 7.5);
+  camera.position.set(curCamPos.x + jX, curCamPos.y + jY, curCamPos.z);
+  camera.lookAt(curLookAt);
 
   renderer.render(scene, camera);
 }

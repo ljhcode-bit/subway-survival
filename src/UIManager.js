@@ -85,7 +85,10 @@ export class UIManager {
     this.seatCountEl.textContent = `가용 좌석: ${openSeats}석`;
 
     const tStr = `${Math.max(0, timer).toFixed(1)}s`;
-    if (phase === PHASES.STOP) {
+    if (phase === PHASES.TRANSFER) {
+      this.phasePillEl.textContent = `환승 ${tStr}!`;
+      this.phasePillEl.className = 'phase-pill stop-urgent';
+    } else if (phase === PHASES.STOP) {
       const urgent = timer <= 3.5;
       this.phasePillEl.textContent = urgent ? `문 닫힘 ${tStr}!` : `정차 중 ${tStr}`;
       this.phasePillEl.className = `phase-pill ${urgent ? 'stop-urgent' : 'stop'}`;
@@ -161,12 +164,13 @@ export class UIManager {
         this.floatingLayer.appendChild(bar);
         this.crushBars.set(t.slot.index, bar);
       }
-      const scr = this.projectToScreen(t.slot.position, 1.35 + t.members.length * 0.46);
-      bar.style.left = `${scr.x}px`; bar.style.top = `${scr.y}px`;
+      const scr = this.projectToScreen(t.slot.position, 1.18 + t.members.length * 0.42);
+      bar.style.left = `${THREE.MathUtils.clamp(scr.x, 86, window.innerWidth - 86)}px`;
+      bar.style.top = `${Math.max(128, scr.y)}px`;
       bar.querySelector('.crush-fill').style.width = `${Math.round(t.gauge)}%`;
     }
 
-    const showDoorWarn = phase === PHASES.STOP;
+    const showDoorWarn = phase === PHASES.STOP || phase === PHASES.TRANSFER;
     while (this.doorWarnEls.length < doorPositions.length) {
       const el = document.createElement('div');
       el.className = 'door-warn-pill hidden';
@@ -176,10 +180,11 @@ export class UIManager {
     doorPositions.forEach((dPos, idx) => {
       const el = this.doorWarnEls[idx];
       if (!showDoorWarn) return el.classList.add('hidden');
-      const scr = this.projectToScreen(dPos, 2.55);
+      const scr = this.projectToScreen(dPos, 2.38);
       el.classList.toggle('hidden', !scr.visible);
       el.style.left = `${scr.x}px`; el.style.top = `${scr.y}px`;
-      el.innerHTML = `${WARN_SVG} 문 닫힘 ${Math.max(0, timer).toFixed(1)}s!`;
+      const label = phase === PHASES.TRANSFER ? '환승 마감' : '문 닫힘';
+      el.innerHTML = `${WARN_SVG} ${label} ${Math.max(0, timer).toFixed(1)}s`;
     });
   }
 
@@ -188,8 +193,9 @@ export class UIManager {
       const b = this.activeBubbles[i];
       if ((b.ttl -= dt) <= 0) { b.el.remove(); this.activeBubbles.splice(i, 1); continue; }
       const pos = b.passenger && !b.passenger.isEliminated ? b.passenger.position : b.fixedPos;
-      const scr = this.projectToScreen(pos, 1.55);
-      b.el.style.left = `${scr.x}px`; b.el.style.top = `${scr.y}px`;
+      const scr = this.projectToScreen(pos, 1.48);
+      b.el.style.left = `${THREE.MathUtils.clamp(scr.x, 76, window.innerWidth - 76)}px`;
+      b.el.style.top = `${Math.max(112, scr.y)}px`;
     }
   }
 
