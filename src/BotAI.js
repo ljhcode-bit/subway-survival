@@ -176,7 +176,7 @@ export class BotAI {
 
     if (emptySeat) {
       this._steerTowards(bot, emptySeat.standFrontPos.x, emptySeat.standFrontPos.z, dt, 1.0);
-      if (bot.position.distanceTo(emptySeat.position) < 0.94 && bot.sitOnSeat(emptySeat)) {
+      if (bot.position.distanceTo(emptySeat.position) < 1.28 && bot.sitOnSeat(emptySeat)) {
         this.gm.onPassengerSeated(bot, emptySeat);
         return;
       }
@@ -202,12 +202,16 @@ export class BotAI {
 
     const target = this._findAnticipationSlot(bot, subwayCar);
     if (target) {
-      this._steerTowards(bot, target.standFrontPos.x, target.standFrontPos.z, dt, 0.92);
+      // Assign each standing rival a distinct strap/pole waiting zone along central aisle (Z in [-0.38, +0.38]) >= 1.1m apart!
+      const idxNum = parseInt((bot.id || '1').replace(/\D/g, ''), 10) || 1;
+      const strapAnchors = [-3.35, -1.65, 0.35, 1.75, 3.25];
+      const anchorX = strapAnchors[(idxNum - 1) % strapAnchors.length];
+      const waitX = THREE.MathUtils.lerp(anchorX, THREE.MathUtils.clamp(target.standFrontPos.x, -3.6, 3.6), 0.35);
+      const waitZ = idxNum % 2 === 0 ? 0.32 : -0.32;
+      this._steerTowards(bot, waitX, waitZ, dt, 0.85);
       const dist = bot.position.distanceTo(target.standFrontPos);
-      if (bot.trait.id === TRAIT_TYPES.ELDER && bot.skillCooldownTimer <= 0 && target.occupant?.trait.id !== TRAIT_TYPES.ELDER && dist < 0.95) {
+      if (bot.trait.id === TRAIT_TYPES.ELDER && bot.skillCooldownTimer <= 0 && target.occupant?.trait.id !== TRAIT_TYPES.ELDER && dist < 1.55) {
         this.gm.useCharacterSkill(bot);
-      } else if (bot.stamina < 40 && phase !== PHASES.BRAKE && dist < 0.88 && target.occupant?.trait.id !== TRAIT_TYPES.ELDER && Math.random() < dt * 0.72) {
-        this.gm.crushManager.tryMountSeat(bot, target);
       }
     }
   }

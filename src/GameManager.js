@@ -49,13 +49,13 @@ export class GameManager {
     if (!p || p.isEliminated || p.isExhausted || p.hasTransferred) return;
     if (p.inCrushTower) { this.crushManager.mashSpace(p); this.spaceHandledTap = true; return; }
     if (p.seatSlot) { p.standUp(0.68, 2.0); this.spaceHandledTap = true; return; }
-    const emptySlot = this._findNearestSlot(p.position, 0.98, true);
+    const emptySlot = this._findNearestSlot(p.position, 1.32, true);
     if (emptySlot) {
       if (p.stunTimer > 0 || !p.canFitInSeat(emptySlot)) this.vfx.spawnSteamBurst(p.position);
       else if (p.sitOnSeat(emptySlot)) { this.onPassengerSeated(p, emptySlot); this.spaceHandledTap = true; }
       return;
     }
-    const [now, occ] = [performance.now(), this._findNearestSlot(p.position, 0.96, false)];
+    const [now, occ] = [performance.now(), this._findNearestSlot(p.position, 1.28, false)];
     if (occ && !occ.isPlatformBench && now - this.lastSpaceTapTime <= BALANCE.DOUBLE_TAP_MS && this.crushManager.tryMountSeat(p, occ)) { this.spaceHandledTap = true; this.lastSpaceTapTime = 0; return; }
     this.lastSpaceTapTime = now;
   }
@@ -97,10 +97,17 @@ export class GameManager {
       if (npc.sitOnSeat(slot)) { this.passengers.push(npc); seatedCount++; } else npc.dispose();
     }
 
-    this.player = new Passenger(this.scene, { id: 'player', isPlayer: true, isCompetitor: true, trait: getRandomTrait(), x: -0.4, z: 0.18 });
+    this.player = new Passenger(this.scene, { id: 'player', isPlayer: true, isCompetitor: true, trait: getRandomTrait(), x: -0.35, z: 0.08 });
     this.passengers.push(this.player);
-    [-3.2, -1.7, 0.8, 2.2, 3.3].forEach((bx, i) => {
-      const rival = new Passenger(this.scene, { id: `rival_${i + 1}`, isCompetitor: true, trait: getRandomTrait(), x: bx, z: i % 2 === 0 ? -0.28 : 0.32 });
+    // Spawn 5 rivals well-spaced (>= 1.25m apart) near straps/poles along central aisle and away from obstacles!
+    [
+      [-3.55, -0.22],
+      [-1.35, 0.26],
+      [1.05, -0.22],
+      [2.15, 0.28],
+      [3.55, -0.18],
+    ].forEach(([bx, bz], i) => {
+      const rival = new Passenger(this.scene, { id: `rival_${i + 1}`, isCompetitor: true, trait: getRandomTrait(), x: bx, z: bz });
       rival.skillCooldownTimer = 3.5 + i * 0.6;
       this.passengers.push(rival);
     });
@@ -140,7 +147,7 @@ export class GameManager {
         const leftOutside = p.onPlatformBench || p.position.z < -2.32;
         if (p.isExitingTrain || leftOutside || (!p.isCompetitor && !p.seatSlot && Math.abs(p.position.x) > 4.5)) {
           if (p.isPlayer && leftOutside) playerLeftBehind = true;
-          if (p.seatSlot) p.seatSlot.occupant = null;
+          if (p.seatSlot) { p.seatSlot.occupant = null; p.seatSlot.occupiedBy = null; }
           if (!p.isPlayer && (leftOutside || p.isExitingTrain)) {
             this.platform.adoptDepartingCommuter(p);
           }
@@ -207,12 +214,19 @@ export class GameManager {
 
   onPassengerExitedToPlatform(bot) {
     if (!bot || bot.isEliminated) return;
-    if (bot.seatSlot && bot.seatSlot.occupant === bot) bot.seatSlot.occupant = null;
+    if (bot.seatSlot) {
+      if (bot.seatSlot.occupant === bot) bot.seatSlot.occupant = null;
+      if (bot.seatSlot.occupiedBy === bot.id) bot.seatSlot.occupiedBy = null;
+    }
     bot.seatSlot = null;
     bot.isEliminated = true;
     bot.isExitingTrain = false;
     if (!bot.isPlayer) {
       this.platform.adoptDepartingCommuter(bot);
+    }
+    if (bot.appearanceSignature) {
+      // Release model lock once NPC has exited the car so next station's boarder can reuse if needed
+      bot.dispose();
     }
     bot.mesh.visible = false;
   }

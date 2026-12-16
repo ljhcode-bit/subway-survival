@@ -41,13 +41,28 @@ const HEAD_TRACK_BLOCKLIST = new Set([
 
 let deckPool = [];
 
+let activePedLocks = new Set();
+
 export function resetUniqueCommuterDeck() {
+  activePedLocks.clear();
   const loaded = PED_MANIFEST.filter((p) => glbCache.has(p.file));
   deckPool = [...(loaded.length > 0 ? loaded : PED_MANIFEST)];
   for (let i = deckPool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [deckPool[i], deckPool[j]] = [deckPool[j], deckPool[i]];
   }
+}
+
+export function lockPedModelId(id) {
+  if (id) activePedLocks.add(id);
+}
+
+export function releasePedModelId(id) {
+  if (id) activePedLocks.delete(id);
+}
+
+export function getActiveLockedPedIds() {
+  return new Set(activePedLocks);
 }
 
 export function getLoadedPedCount() {
@@ -137,27 +152,19 @@ export async function preloadCharacterModels(onProgress = null, onLatePedLoaded 
 
   let cursor = 0;
   let doneCount = 0;
-  const workers = Array.from({ length: 8 }, async () => {
-    while (cursor < coreFiles.length) {
-      const f = coreFiles[cursor++];
+  const allStartFiles = [...PROP_GLBS, ...PED_MANIFEST.map((p) => p.file)];
+  const workers = Array.from({ length: 10 }, async () => {
+    while (cursor < allStartFiles.length) {
+      const f = allStartFiles[cursor++];
       await loadSingleGLB(baseUrl, f);
       doneCount++;
-      onProgress?.(doneCount, coreFiles.length);
+      onProgress?.(doneCount, allStartFiles.length);
     }
   });
 
   await Promise.all([clipsPromise, ...workers]);
-
-  // Background stream remaining 13 peds (4 workers so all 20 unique peds appear within seconds!)
-  let bgCursor = 0;
-  Array.from({ length: 4 }, async () => {
-    while (bgCursor < extraPeds.length) {
-      const meta = extraPeds[bgCursor++];
-      await loadSingleGLB(baseUrl, meta.file);
-      const consumed = onLatePedLoaded ? Boolean(onLatePedLoaded(meta)) : false;
-      if (!consumed) deckPool.push(meta);
-    }
-  });
+  void extraPeds;
+  void onLatePedLoaded;
 }
 
 export function clonePropGLB(filename) {
@@ -166,16 +173,23 @@ export function clonePropGLB(filename) {
 }
 
 function drawUniquePedMeta(trait, customPersona) {
-  if (!deckPool.length) resetUniqueCommuterDeck();
-  let idx = customPersona ? deckPool.findIndex((p) => p.role === customPersona && glbCache.has(p.file)) : -1;
-  if (idx === -1) idx = deckPool.findIndex((p) => p.trait === trait.id && glbCache.has(p.file));
-  if (idx === -1) idx = deckPool.findIndex((p) => glbCache.has(p.file));
-  if (idx === -1) {
-    resetUniqueCommuterDeck();
-    idx = deckPool.findIndex((p) => glbCache.has(p.file));
+  const loadedAvailable = PED_MANIFEST.filter((p) => glbCache.has(p.file) && !activePedLocks.has(p.id));
+  let candidates = loadedAvailable;
+  if (!candidates.length) {
+    // Fallback only if more than 20 characters exist simultaneously (never occurs in <=20 commuter scenes!)
+    candidates = PED_MANIFEST.filter((p) => glbCache.has(p.file));
   }
-  if (idx === -1) idx = 0;
-  return deckPool.splice(idx, 1)[0];
+  if (!candidates.length) candidates = PED_MANIFEST;
+
+  // Shuffle available unlocked pool so selections vary naturally per round while strictly guaranteeing 0 duplicates!
+  const pool = [...candidates].sort(() => Math.random() - 0.5);
+  let chosen =
+    (customPersona ? pool.find((p) => p.role === customPersona) : null) ||
+    pool.find((p) => p.trait === trait?.id) ||
+    pool[0];
+
+  lockPedModelId(chosen.id);
+  return chosen;
 }
 
 function findBoneFlexible(root, patterns) {

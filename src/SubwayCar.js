@@ -24,18 +24,19 @@ export class SeatSlot {
     this.seatTopY = 0.355;
     this.position = new THREE.Vector3(x, this.seatTopY, z);
     const dirZ = Math.cos(facingYaw);
-    this.standFrontPos = new THREE.Vector3(x, 0, z + dirZ * 0.68);
+    this.standFrontPos = new THREE.Vector3(x, 0, z + dirZ * 0.88);
     this.facingYaw = facingYaw;
     this.isPriority = isPriority;
     this.isPlatformBench = isPlatformBench;
     this.occupant = null;
+    this.occupiedBy = null;
     this.isBlocked = false;
     this.isActiveSlot = true;
     this.leftSlot = null;
     this.rightSlot = null;
   }
   get available() {
-    return this.isActiveSlot && !this.isBlocked && this.occupant === null;
+    return this.isActiveSlot && !this.isBlocked && this.occupant === null && this.occupiedBy === null;
   }
 }
 
@@ -440,6 +441,7 @@ export class SubwayCar {
       if (s.seatRoot) s.seatRoot.visible = true;
       s.isBlocked = s.barricadeGroup.visible = false;
       s.occupant = null;
+      s.occupiedBy = null;
       s.seatMeshes?.forEach((m) => { m.material = s.defaultMat; });
     }
   }

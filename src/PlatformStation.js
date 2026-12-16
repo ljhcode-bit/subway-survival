@@ -204,7 +204,7 @@ export class PlatformStation {
   departStation() {
     this.isDocked = false;
     this.targetX = -34;
-    for (const s of this.benchSlots) s.occupant = null;
+    for (const s of this.benchSlots) { s.occupant = null; s.occupiedBy = null; }
   }
 
   reset() {
@@ -213,7 +213,7 @@ export class PlatformStation {
     this.currentX = 26;
     this.targetX = 26;
     this.group.visible = false;
-    for (const s of this.benchSlots) s.occupant = null;
+    for (const s of this.benchSlots) { s.occupant = null; s.occupiedBy = null; }
   }
 
   isInsideDoorCorridor(x) {

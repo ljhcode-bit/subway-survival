@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TRAIT_TYPES, BALANCE } from './Config.js';
-import { createCharacterVisual, instantiatePedByMeta } from './AssetLoader.js';
+import { createCharacterVisual, instantiatePedByMeta, releasePedModelId, lockPedModelId } from './AssetLoader.js';
 
 function makeContactShadowTexture() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
@@ -42,6 +42,14 @@ const _qBagHugL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1
 const _qBagHugR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.35);
 const _qRelaxArmL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.72);
 const _qRelaxArmR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.72);
+// Subtle arm-drop adduction & gentle elbow bend (NOTE: Mixamo LeftArm +X goes out left, so -Z lowers LeftArm and +Z lowers RightArm!)
+const _qIdleAdductL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.14);
+const _qIdleAdductR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.14);
+const _qIdleElbowL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12);
+const _qIdleElbowR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14);
+const _qSkillRaiseR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.45);
+const _qStrapHoldR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.15);
+const _qTmpSwing = new THREE.Quaternion();
 const _qLookRot = new THREE.Quaternion();
 const _eulerLook = new THREE.Euler();
 const _handWorld = new THREE.Vector3();
@@ -202,12 +210,19 @@ export class Passenger {
   }
 
   swapToUniquePedMeta(meta) {
+    if (this.appearanceSignature && this.appearanceSignature !== meta.id) {
+      releasePedModelId(this.appearanceSignature);
+    }
+    lockPedModelId(meta.id);
     const built = instantiatePedByMeta(meta);
     this._installBuiltVisual(built, meta);
   }
 
   applyTrait(traitSpec, customPersona = null) {
     this.trait = traitSpec;
+    if (this.appearanceSignature) {
+      releasePedModelId(this.appearanceSignature);
+    }
     for (const p of this.particles) this.visualRoot.remove(p.mesh);
     this.particles = [];
 
@@ -273,7 +288,15 @@ export class Passenger {
   }
 
   canFitInSeat(slot) {
-    if (!slot || !slot.available || (slot.occupant && slot.occupant !== this) || this.stunTimer > 0 || this.isExhausted || this.isEliminated) return false;
+    if (
+      !slot ||
+      !slot.available ||
+      (slot.occupant && slot.occupant !== this) ||
+      (slot.occupiedBy && slot.occupiedBy !== this.id) ||
+      this.stunTimer > 0 ||
+      this.isExhausted ||
+      this.isEliminated
+    ) return false;
     return slot.isPlatformBench
       ? true
       : this.trait.id === TRAIT_TYPES.GYMBRO && slot.leftSlot && slot.rightSlot
@@ -283,17 +306,20 @@ export class Passenger {
 
   sitOnSeat(slot) {
     if (!this.canFitInSeat(slot)) return false;
-    if (this.seatSlot && this.seatSlot !== slot && this.seatSlot.occupant === this) {
-      this.seatSlot.occupant = null;
+    if (this.seatSlot && this.seatSlot !== slot) {
+      if (this.seatSlot.occupant === this) this.seatSlot.occupant = null;
+      if (this.seatSlot.occupiedBy === this.id) this.seatSlot.occupiedBy = null;
     }
     this.seatSlot = slot;
     this.state = 'SITTING';
     this.onPlatformBench = Boolean(slot.isPlatformBench);
     slot.occupant = this;
+    slot.occupiedBy = this.id;
     this.isHoldingStrap = false;
     this.velocity.set(0, 0, 0);
     const yaw = slot.facingYaw ?? 0;
-    this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.16);
+    // Align hips & backrest precisely onto seat cushion center (+0.11m forward from backrest centerline)
+    this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.11);
     this.facingAngle = yaw;
     this.mesh.position.copy(this.position);
     this.visualRoot.rotation.set(0, yaw, 0);
@@ -302,10 +328,11 @@ export class Passenger {
     return true;
   }
 
-  standUp(pushDist = 0.68, impulseMag = 1.9) {
+  standUp(pushDist = 0.72, impulseMag = 1.9) {
     if (!this.seatSlot) return;
     const [old, dirZ] = [this.seatSlot, Math.cos(this.seatSlot.facingYaw ?? 0)];
     if (old.occupant === this) old.occupant = null;
+    if (old.occupiedBy === this.id) old.occupiedBy = null;
     this.seatSlot = null;
     this.state = 'STANDING';
     this.onPlatformBench = this.isShowingTell = false;
@@ -431,13 +458,34 @@ export class Passenger {
         if (b.rightForeArm) b.rightForeArm.quaternion.multiply(_qBagHugR);
       }
     } else {
-      // If this character model has no skeletal Idle/Walk animation clip (static PBR mesh), relax bind A-pose arms naturally!
+      // Natural Standing / Walking / Strap-Holding / Skill Gesture Arm Blending
       if (!this.actions.Idle && !this.actions.Walk) {
-        if (b.leftArm?.userData?.bindQuat) {
-          b.leftArm.quaternion.copy(b.leftArm.userData.bindQuat).multiply(_qRelaxArmL);
+        if (b.leftArm?.userData?.bindQuat) b.leftArm.quaternion.copy(b.leftArm.userData.bindQuat).multiply(_qIdleAdductL);
+        if (b.rightArm?.userData?.bindQuat) b.rightArm.quaternion.copy(b.rightArm.userData.bindQuat).multiply(_qIdleAdductR);
+      } else {
+        // Only apply subtle inward arm relaxation during static Idle (let Walk/Run play authentic Meshy arm swing untouched!)
+        const isStaticIdle = this.activeActionName === 'Idle';
+        const breathe = Math.sin(this.animTime * 2.3) * 0.03;
+        if (isStaticIdle && b.leftArm) {
+          b.leftArm.quaternion.multiply(_qIdleAdductL);
+          _qTmpSwing.setFromAxisAngle(new THREE.Vector3(1, 0, 0), breathe);
+          b.leftArm.quaternion.multiply(_qTmpSwing);
+          if (b.leftForeArm) b.leftForeArm.quaternion.multiply(_qIdleElbowL);
         }
-        if (b.rightArm?.userData?.bindQuat) {
-          b.rightArm.quaternion.copy(b.rightArm.userData.bindQuat).multiply(_qRelaxArmR);
+        if (b.rightArm) {
+          if (this.isHoldingStrap) {
+            _qTmpSwing.copy(b.rightArm.quaternion).multiply(_qStrapHoldR);
+            b.rightArm.quaternion.slerp(_qTmpSwing, 0.78);
+          } else if (this.reactionTimer > 0) {
+            const w = Math.min(1, this.reactionTimer * 2.2);
+            _qTmpSwing.copy(b.rightArm.quaternion).multiply(_qSkillRaiseR);
+            b.rightArm.quaternion.slerp(_qTmpSwing, w);
+          } else if (isStaticIdle) {
+            b.rightArm.quaternion.multiply(_qIdleAdductR);
+            _qTmpSwing.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -breathe);
+            b.rightArm.quaternion.multiply(_qTmpSwing);
+            if (b.rightForeArm) b.rightForeArm.quaternion.multiply(_qIdleElbowR);
+          }
         }
       }
       if (this.modelContainer) {
@@ -532,15 +580,19 @@ export class Passenger {
       realTellStage < 2;
 
     if (this.mixer) this.mixer.update(dt);
-    // Guarantee hips height & thigh/knee rotations are strictly upright whenever NOT sitting!
+    // HARD GUARANTEE: Whenever NOT sitting, double-check that Sit/SitDoze are disabled and legs/hips are 100% upright!
     if (this.state !== 'SITTING') {
+      if (this.actions.Sit) { this.actions.Sit.enabled = false; this.actions.Sit.setEffectiveWeight(0); }
+      if (this.actions.SitDoze) { this.actions.SitDoze.enabled = false; this.actions.SitDoze.setEffectiveWeight(0); }
       const standHipY = this.bones.hips?.userData?.standingHipY ?? this.bones.hips?.userData?.bindPos?.y;
-      if (standHipY !== undefined && this.bones.hips.position.y < standHipY * 0.68) {
+      if (standHipY !== undefined && this.bones.hips.position.y < standHipY * 0.82) {
         this.bones.hips.position.y = standHipY;
       }
-      if (!this.actions.Idle && !this.actions.Walk && !this.actions.Run) {
-        for (const k of ['upLegL', 'upLegR', 'legL', 'legR']) {
-          if (this.bones[k]?.userData?.bindQuat) this.bones[k].quaternion.copy(this.bones[k].userData.bindQuat);
+      // If active standing action hasn't straightened thigh bones yet, prevent any residual 80-deg seated thigh bend!
+      for (const k of ['upLegL', 'upLegR', 'legL', 'legR']) {
+        const bone = this.bones[k];
+        if (bone?.userData?.bindQuat && bone.quaternion.angleTo(bone.userData.bindQuat) > 0.95) {
+          bone.quaternion.slerp(bone.userData.bindQuat, 0.85);
         }
       }
     }
@@ -588,8 +640,12 @@ export class Passenger {
   }
 
   dispose() {
-    if (this.seatSlot && this.seatSlot.occupant === this) {
-      this.seatSlot.occupant = null;
+    if (this.appearanceSignature) {
+      releasePedModelId(this.appearanceSignature);
+    }
+    if (this.seatSlot) {
+      if (this.seatSlot.occupant === this) this.seatSlot.occupant = null;
+      if (this.seatSlot.occupiedBy === this.id) this.seatSlot.occupiedBy = null;
     }
     this.seatSlot = null;
     if (this.mesh.parent) this.mesh.parent.remove(this.mesh);

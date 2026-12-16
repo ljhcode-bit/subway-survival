@@ -1,31 +1,31 @@
 import * as THREE from 'three';
 import { TRAIT_TYPES } from './Config.js';
 
-const MIN_SEPARATION = 0.43; // Minimum 0.42m+ horizontal separation so bodies never merge!
+const MIN_SEPARATION = 0.60; // Minimum >= 0.58m horizontal separation across ALL passengers so bodies NEVER overlap or stack!
 
 function clampOutOfBenchBoxes(p, r) {
-  // 1. Back bench row + tempered glass windscreens (X in [-3.98, +3.98], Z in [-2.45, -1.32])
-  if (p.position.z > -2.5 && p.position.z < -1.32 + r && Math.abs(p.position.x) < 3.98 + r) {
-    const penFront = -1.32 + r - p.position.z;
-    const penSide = 3.98 + r - Math.abs(p.position.x);
-    if (penFront <= penSide + 0.12) {
-      p.position.z = -1.32 + r;
+  // 1. Back bench row + tempered glass windscreens (X in [-4.05, +4.05], Z in [-2.45, -1.04])
+  if (p.position.z > -2.5 && p.position.z < -1.04 + r && Math.abs(p.position.x) < 4.05 + r) {
+    const penFront = -1.04 + r - p.position.z;
+    const penSide = 4.05 + r - Math.abs(p.position.x);
+    if (penFront <= penSide + 0.16) {
+      p.position.z = -1.04 + r;
       if (p.velocity.z < 0) p.velocity.z = 0;
     } else {
-      p.position.x = Math.sign(p.position.x || 1) * (3.98 + r);
+      p.position.x = Math.sign(p.position.x || 1) * (4.05 + r);
       p.velocity.x *= -0.2;
     }
   }
 
-  // 2. Front bench row + tempered glass windscreens (X in [-3.28, +3.28], Z in [+1.32, +2.45])
-  if (p.position.z > 1.32 - r && Math.abs(p.position.x) < 3.28 + r) {
-    const penFront = p.position.z - (1.32 - r);
-    const penSide = 3.28 + r - Math.abs(p.position.x);
-    if (penFront <= penSide + 0.12) {
-      p.position.z = 1.32 - r;
+  // 2. Front bench row + tempered glass windscreens (X in [-3.35, +3.35], Z in [+1.04, +2.45])
+  if (p.position.z > 1.04 - r && Math.abs(p.position.x) < 3.35 + r) {
+    const penFront = p.position.z - (1.04 - r);
+    const penSide = 3.35 + r - Math.abs(p.position.x);
+    if (penFront <= penSide + 0.16) {
+      p.position.z = 1.04 - r;
       if (p.velocity.z > 0) p.velocity.z = 0;
     } else {
-      p.position.x = Math.sign(p.position.x || 1) * (3.28 + r);
+      p.position.x = Math.sign(p.position.x || 1) * (3.35 + r);
       p.velocity.x *= -0.2;
     }
   }
@@ -48,8 +48,8 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, p
     }
   }
 
-  // 3-Iteration Horizontal Separation Force (>= 0.42m radius enforcement, zero body merging!)
-  for (let iter = 0; iter < 3; iter++) {
+  // 4-Iteration Horizontal Separation Force (>= 0.58m radius enforcement across ALL passengers — zero body merging!)
+  for (let iter = 0; iter < 4; iter++) {
     for (let i = 0; i < activeMovers.length; i++) {
       const a = activeMovers[i];
       for (let j = i + 1; j < activeMovers.length; j++) {
@@ -57,7 +57,7 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, p
         const dx = b.position.x - a.position.x;
         const dz = b.position.z - a.position.z;
         const dist = Math.hypot(dx, dz);
-        const minD = Math.max(MIN_SEPARATION, a.collisionRadius + b.collisionRadius);
+        const minD = Math.max(MIN_SEPARATION, a.collisionRadius + b.collisionRadius + 0.1);
         if (dist < minD) {
           const nx = dist > 0.001 ? dx / dist : 1;
           const nz = dist > 0.001 ? dz / dist : 0;
@@ -80,18 +80,38 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, p
         }
       }
 
-      // Repel standing walkers from seated passengers' knees so walkers don't clip through seated legs!
+      // Repel standing walkers >= 0.72m from seated passengers so nobody EVER stands on top of a seated commuter!
       for (const s of seated) {
         const dx = a.position.x - s.position.x;
         const dz = a.position.z - s.position.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < MIN_SEPARATION) {
+        const minSeatD = 0.72;
+        if (dist < minSeatD) {
           const nx = dist > 0.001 ? dx / dist : 0;
-          const nz = dist > 0.001 ? dz / dist : 1;
-          const over = MIN_SEPARATION - dist;
+          const nz = dist > 0.001 ? dz / dist : (s.position.z < 0 ? 1 : -1);
+          const over = minSeatD - dist;
           a.position.x += nx * over;
           a.position.z += nz * over;
         }
+      }
+    }
+
+    // Clamp inside valid central aisle / walls inside each iteration so wall-clamping never pushes two walkers back together!
+    for (const p of activeMovers) {
+      const r = Math.max(0.24, p.collisionRadius * 0.9);
+      const inOpenDoorway =
+        doorsOpen && (Math.abs(p.position.x - -5.05) < 0.62 || Math.abs(p.position.x - 5.05) < 0.62);
+      const isOutOnPlatform = p.position.z < -2.36;
+      if (!isOutOnPlatform) {
+        clampOutOfBenchBoxes(p, r);
+        const minWallX = bounds.minX + r;
+        const maxWallX = bounds.maxX - r;
+        if (p.position.x < minWallX) p.position.x = minWallX;
+        else if (p.position.x > maxWallX) p.position.x = maxWallX;
+        const backWallZ = -2.16 + r;
+        if (!inOpenDoorway && p.position.z < backWallZ) p.position.z = backWallZ;
+        const frontWallZ = 2.02 - r;
+        if (p.position.z > frontWallZ) p.position.z = frontWallZ;
       }
     }
   }
