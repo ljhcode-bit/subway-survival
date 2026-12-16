@@ -20,7 +20,8 @@ export function makeClayMat(color, opts = {}) {
 export class SeatSlot {
   constructor(index, x, z, facingYaw, isPriority, isPlatformBench = false) {
     this.index = index;
-    this.position = new THREE.Vector3(x, 0.44, z);
+    this.seatTopY = 0.355;
+    this.position = new THREE.Vector3(x, this.seatTopY, z);
     const dirZ = Math.cos(facingYaw);
     this.standFrontPos = new THREE.Vector3(x, 0, z + dirZ * 0.68);
     this.facingYaw = facingYaw;
@@ -247,8 +248,8 @@ export class SubwayCar {
       const rowSlots = [];
 
       // Continuous under-seat black perforated heater grille mesh!
-      const heaterGrille = new THREE.Mesh(new THREE.BoxGeometry(count * spacing - 0.1, 0.24, 0.42), heaterMeshMat);
-      heaterGrille.position.set(0, 0.14, rowZ);
+      const heaterGrille = new THREE.Mesh(new THREE.BoxGeometry(count * spacing - 0.1, 0.18, 0.38), heaterMeshMat);
+      heaterGrille.position.set(0, 0.105, rowZ);
       this.group.add(heaterGrille);
 
       // Tempered Glass + Stainless Windscreen Partitions at both ends of bench!
@@ -274,6 +275,7 @@ export class SubwayCar {
 
         const targetMat = isPriority ? this.burgMoquette : this.navyMoquette;
         const benchGLB = clonePropGLB('seat_bench.glb');
+        benchGLB.scale.set(1.0, 0.78, 0.9); // Ergonomic 35.5cm seatTopY matching human 41cm lower-leg anatomy!
         const seatMeshes = [];
         benchGLB.traverse((c) => {
           if (c.isMesh && c.name !== 'Pedestal') {

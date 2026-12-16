@@ -14,13 +14,17 @@ function makeFloorMeDecal() {
   return tex;
 }
 
-const _qThighSit = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.34);
-const _qKneeSit = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.30);
-const _qFemAdductL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.07);
-const _qFemAdductR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.07);
+// Post-mixer ~80-deg seated thigh/calf calibration + fallback full 80-deg bend if a GLB lacks a dedicated sit clip!
+const _qThighRefine = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14);
+const _qKneeRefine = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.10);
+const _qThighFull80 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.40);
+const _qKneeFull80 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.40);
+const _qFemAdductL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.06);
+const _qFemAdductR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.06);
 const _qLookYaw = new THREE.Quaternion();
 const _vAxisY = new THREE.Vector3(0, 1, 0);
 const _handWorld = new THREE.Vector3();
+const _tmpBonePos = new THREE.Vector3();
 
 export class Passenger {
   constructor(scene, options = {}) {
@@ -48,6 +52,8 @@ export class Passenger {
     this.skillCooldownTimer = 0;
 
     this.seatSlot = null;
+    this.state = 'STANDING';
+    this.hasDedicatedSitClip = true;
     this.onPlatformBench = false;
     this.willAlightReal = false;
     this.willAlightFake = false;
@@ -149,6 +155,7 @@ export class Passenger {
     this.mixer = built.mixer;
     this.actions = built.actions;
     this.bones = built.bones || {};
+    this.hasDedicatedSitClip = Boolean(built.hasDedicatedSitClip);
     this.modelScale = built.modelScale || 1.85;
     this.pedMeta = built.pedMeta;
     this.appearanceSignature = built.appearanceSignature;
@@ -194,7 +201,7 @@ export class Passenger {
   }
 
   canFitInSeat(slot) {
-    if (!slot || !slot.available || this.stunTimer > 0 || this.isExhausted || this.isEliminated) return false;
+    if (!slot || !slot.available || (slot.occupant && slot.occupant !== this) || this.stunTimer > 0 || this.isExhausted || this.isEliminated) return false;
     return slot.isPlatformBench
       ? true
       : this.trait.id === TRAIT_TYPES.GYMBRO && slot.leftSlot && slot.rightSlot
@@ -204,14 +211,17 @@ export class Passenger {
 
   sitOnSeat(slot) {
     if (!this.canFitInSeat(slot)) return false;
+    if (this.seatSlot && this.seatSlot !== slot && this.seatSlot.occupant === this) {
+      this.seatSlot.occupant = null;
+    }
     this.seatSlot = slot;
+    this.state = 'SITTING';
     this.onPlatformBench = Boolean(slot.isPlatformBench);
     slot.occupant = this;
     this.isHoldingStrap = false;
     this.velocity.set(0, 0, 0);
     const yaw = slot.facingYaw ?? 0;
-    // Align pelvis ON TOP of SeatCushion (seatSurfaceY = 0.455m, cushionFrontZ = +0.32m) so thighs rest visibly on cushion and calves clear front edge!
-    this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.15);
+    this.position.set(slot.position.x, 0, slot.position.z + Math.cos(yaw) * 0.16);
     this.facingAngle = yaw;
     this.mesh.position.copy(this.position);
     this.visualRoot.rotation.set(0, yaw, 0);
@@ -223,11 +233,14 @@ export class Passenger {
   standUp(pushDist = 0.68, impulseMag = 1.9) {
     if (!this.seatSlot) return;
     const [old, dirZ] = [this.seatSlot, Math.cos(this.seatSlot.facingYaw ?? 0)];
-    old.occupant = this.seatSlot = null;
+    if (old.occupant === this) old.occupant = null;
+    this.seatSlot = null;
+    this.state = 'STANDING';
     this.onPlatformBench = this.isShowingTell = false;
     this.fakeBaitTimer = 0;
     this.position.set(old.position.x, 0, old.position.z + dirZ * pushDist);
     this.velocity.set((Math.random() - 0.5) * 1.0, 0, dirZ * impulseMag);
+    this.visualRoot.position.y = 0;
     this._switchClip('Idle', 1.0, true);
   }
 
@@ -297,41 +310,60 @@ export class Passenger {
     this._updateAnimationMixer(dt);
   }
 
-  _applyPostMixerCalibration(isSeated, isRealTell, isFakeTell) {
+  _applyPostMixerCalibration(isSeated, isRealTell, isFakeTell = false) {
     const b = this.bones;
     if (!b) return;
 
-    // 1. Seated 82~88 deg Knee & Hip Calibration so pelvis rests flush on seatSurfaceY (0.455m) and soles touch floorY (0.0m)!
-    if (isSeated && b.hips && b.upLegL && b.upLegR && b.legL && b.legR) {
-      b.hips.position.y = 0.292;
-      b.upLegL.quaternion.multiply(_qThighSit);
-      b.upLegR.quaternion.multiply(_qThighSit);
-      if (this.pedMeta?.gender === 'F') {
-        b.upLegL.quaternion.multiply(_qFemAdductL);
-        b.upLegR.quaternion.multiply(_qFemAdductR);
+    // 1. Run AFTER mixer.update(dt): enforce ~80-deg seated thigh & knee bend + upright backrest posture!
+    if (isSeated) {
+      if (!isFakeTell && b.spine && b.spine.userData?.bindQuat) {
+        b.spine.quaternion.slerp(b.spine.userData.bindQuat, 0.78);
       }
-      b.legL.quaternion.multiply(_qKneeSit);
-      b.legR.quaternion.multiply(_qKneeSit);
+      if (b.hips && b.upLegL && b.upLegR && b.legL && b.legR) {
+        if (this.hasDedicatedSitClip && this.actions.Sit) {
+          b.upLegL.quaternion.multiply(_qThighRefine);
+          b.upLegR.quaternion.multiply(_qThighRefine);
+          b.legL.quaternion.multiply(_qKneeRefine);
+          b.legR.quaternion.multiply(_qKneeRefine);
+        } else {
+          // Pure procedural ~80-deg seated bone fallback if a GLB has no sit clip
+          b.hips.position.y = 0.27;
+          if (b.upLegL.userData?.bindQuat) b.upLegL.quaternion.copy(b.upLegL.userData.bindQuat).multiply(_qThighFull80);
+          if (b.upLegR.userData?.bindQuat) b.upLegR.quaternion.copy(b.upLegR.userData.bindQuat).multiply(_qThighFull80);
+          if (b.legL.userData?.bindQuat) b.legL.quaternion.copy(b.legL.userData.bindQuat).multiply(_qKneeFull80);
+          if (b.legR.userData?.bindQuat) b.legR.quaternion.copy(b.legR.userData.bindQuat).multiply(_qKneeFull80);
+        }
+        if (this.pedMeta?.gender === 'F') {
+          b.upLegL.quaternion.multiply(_qFemAdductL);
+          b.upLegR.quaternion.multiply(_qFemAdductR);
+        }
+      } else if (this.modelContainer) {
+        // Non-skeletal mesh group fallback
+        this.modelContainer.position.y = -0.34;
+      }
+    } else if (this.modelContainer) {
+      this.modelContainer.position.y = 0;
     }
 
-    // 2. Clamp Head & Neck rotation relative to each ped's authentic bindQuat (prevents ped_05 / ped_14 neck twist!)
-    for (const bone of [b.neck, b.head]) {
+    // 2. Clamp Spine2 / Neck / Head rotations relative to each ped's authentic bindQuat (cures ped_05 & ped_14 tilt!)
+    for (const bone of [b.spine2, b.neck, b.head]) {
       if (bone && bone.userData?.bindQuat) {
         const bindQ = bone.userData.bindQuat;
         const ang = bindQ.angleTo(bone.quaternion);
-        if (ang > 0.11) {
-          bone.quaternion.copy(bindQ).slerp(bone.quaternion, 0.11 / ang);
+        if (ang > 0.08) {
+          bone.quaternion.copy(bindQ).slerp(bone.quaternion, 0.08 / ang);
         }
       }
     }
     if (isRealTell && b.neck && b.neck.userData?.bindQuat) {
-      _qLookYaw.setFromAxisAngle(_vAxisY, Math.sin(this.animTime * 3.4) * 0.24);
+      _qLookYaw.setFromAxisAngle(_vAxisY, Math.sin(this.animTime * 3.4) * 0.22);
       b.neck.quaternion.copy(b.neck.userData.bindQuat).multiply(_qLookYaw);
     }
   }
 
   _updateAnimationMixer(dt) {
     const isSeated = this.seatSlot !== null;
+    this.state = isSeated ? 'SITTING' : this.isExhausted ? 'EXHAUSTED' : this.velocity.lengthSq() > 0.04 ? 'WALKING' : 'STANDING';
     const isRealTell = isSeated && this.isShowingTell && this.willAlightReal;
     const isFakeTell = isSeated && ((this.isShowingTell && this.willAlightFake) || this.fakeBaitTimer > 0);
     const anyTell = isRealTell || isFakeTell;
@@ -358,18 +390,15 @@ export class Passenger {
     let targetY = 0;
     let leanX = 0;
 
-    if (isSeated) {
-      const seatOffset = Math.max(0.01, 0.53 - 0.285 * this.modelScale);
+    if (this.state === 'SITTING') {
+      this.facingAngle = this.seatSlot.facingYaw ?? 0;
       if (isFakeTell && this.actions.SitDoze) {
         this._switchClip('SitDoze', 1.15);
-        targetY = seatOffset;
       } else if (isRealTell) {
         this._switchClip('Sit', 1.75);
-        targetY = seatOffset + Math.abs(Math.sin(this.animTime * 7.5)) * 0.022;
         leanX = 0.12;
       } else {
         this._switchClip('Sit', 1.0);
-        targetY = seatOffset;
       }
       this.visualRoot.position.x = this.numbness > 65 ? Math.sin(this.animTime * 38) * 0.02 : 0;
     } else {
@@ -390,17 +419,39 @@ export class Passenger {
       }
     }
 
+    // Always run mixer.update(dt) FIRST, then apply post-mixer sitting pose & seatTopY/floorY grounding!
     if (this.mixer) this.mixer.update(dt);
-    this._applyPostMixerCalibration(isSeated, isRealTell, isFakeTell);
+    this._applyPostMixerCalibration(this.state === 'SITTING', isRealTell, isFakeTell);
 
     const xz = 1 + (1 - this.squashRatio) * 0.48;
     this.visualRoot.scale.set(xz, this.squashRatio, xz);
-    this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, targetY, dt * 14);
     this.visualRoot.rotation.set(THREE.MathUtils.lerp(this.visualRoot.rotation.x, leanX, dt * 8), this.facingAngle, 0);
     this.mesh.position.copy(this.position);
 
-    // 3. Lock Smartphone directly onto RightHand bone position on Seated Lap (pocketed when standing/walking/alighting!)
-    const showPhone = isSeated && !this.onPlatformBench && !anyTell && !this.inCrushTower;
+    if (this.state === 'SITTING') {
+      // Measure actual bone heights with visualRoot.y = 0 to align thigh bottom onto seatTopY (0.355m) AND keep toes >= floorY!
+      const savedY = this.visualRoot.position.y;
+      this.visualRoot.position.y = 0;
+      this.visualRoot.updateMatrixWorld(true);
+      const seatTopY = this.seatSlot?.seatTopY ?? 0.355;
+      let desiredY = 0;
+      if (this.bones.upLegL) {
+        this.bones.upLegL.getWorldPosition(_tmpBonePos);
+        const thighBottomY = _tmpBonePos.y - 0.065;
+        desiredY = seatTopY - thighBottomY;
+      }
+      if (this.bones.footL) {
+        this.bones.footL.getWorldPosition(_tmpBonePos);
+        const footWorldY = _tmpBonePos.y + desiredY;
+        if (footWorldY < 0.02) desiredY += 0.02 - footWorldY;
+      }
+      if (isRealTell) desiredY += Math.abs(Math.sin(this.animTime * 7.5)) * 0.02;
+      this.visualRoot.position.y = THREE.MathUtils.lerp(savedY, desiredY, Math.min(1, dt * 18));
+    } else {
+      this.visualRoot.position.y = THREE.MathUtils.lerp(this.visualRoot.position.y, targetY, dt * 14);
+    }
+
+    const showPhone = this.state === 'SITTING' && !this.onPlatformBench && !anyTell && !this.inCrushTower;
     this.phoneGroup.visible = showPhone;
     if (showPhone && this.bones.rightHand) {
       this.visualRoot.updateMatrixWorld(true);
@@ -416,6 +467,10 @@ export class Passenger {
   }
 
   dispose() {
+    if (this.seatSlot && this.seatSlot.occupant === this) {
+      this.seatSlot.occupant = null;
+    }
+    this.seatSlot = null;
     this.scene.remove(this.mesh);
   }
 }

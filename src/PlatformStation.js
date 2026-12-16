@@ -104,8 +104,8 @@ export class PlatformStation {
 
     let bIdx = 100;
     [-4.95, 4.95].forEach((doorX) => {
-      const benchBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 0.56), frameMat);
-      benchBase.position.set(doorX, 0.24, -4.38);
+      const benchBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 0.52), frameMat);
+      benchBase.position.set(doorX, 0.19, -4.38);
       this.group.add(benchBase);
 
       [-0.48, 0.48].forEach((ox) => {
@@ -115,14 +115,14 @@ export class PlatformStation {
 
         const seat = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.34, 8, 12), healMat);
         seat.rotation.z = Math.PI / 2;
-        seat.scale.set(1, 0.45, 1.1);
-        seat.position.set(sx, 0.4, sz);
+        seat.scale.set(1, 0.42, 1.05);
+        seat.position.set(sx, 0.31, sz);
         seat.castShadow = true;
 
         const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.34, 8, 12), healMat);
         back.rotation.z = Math.PI / 2;
         back.scale.set(1, 0.95, 0.35);
-        back.position.set(sx, 0.68, sz - 0.22);
+        back.position.set(sx, 0.59, sz - 0.22);
 
         const glow = new THREE.Mesh(
           glowRingGeo,

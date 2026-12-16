@@ -35,6 +35,7 @@ const PROP_GLBS = ['seat_bench.glb', 'hand_strap.glb', 'suitcase.glb', 'cart.glb
 const HEAD_TRACK_BLOCKLIST = new Set([
   'mixamorigHead',
   'mixamorigNeck',
+  'mixamorigSpine2',
   'mixamorigHeadTop_End',
   'headfront',
 ]);
@@ -157,10 +158,28 @@ function drawUniquePedMeta(trait, customPersona) {
   return deckPool.splice(idx, 1)[0];
 }
 
+function findBoneFlexible(root, patterns) {
+  let found = null;
+  root.traverse((o) => {
+    if (found || !o.isBone) return;
+    for (const pat of patterns) {
+      if (pat.test(o.name)) {
+        found = o;
+        return;
+      }
+    }
+  });
+  return found;
+}
+
+function discoverClipByKeyword(clips, regex) {
+  return clips.find((c) => regex.test(c.name || '')) || null;
+}
+
 function instantiateNormalizedPed(meta) {
   const entry = glbCache.get(meta.file);
   const container = new THREE.Group();
-  if (!entry) return { container, root: null, mixer: null, actions: {}, bones: {}, scale: 1, worldHeight: meta.h };
+  if (!entry) return { container, root: null, mixer: null, actions: {}, bones: {}, hasDedicatedSitClip: false, scale: 1, worldHeight: meta.h };
 
   const root = SkeletonUtils.clone(entry.scene);
   const rawMinY = entry.rawBox.min.y;
@@ -170,32 +189,41 @@ function instantiateNormalizedPed(meta) {
   root.position.y = -rawMinY * scale;
   container.add(root);
 
-  // Cache key Mixamo bones & store each ped's authentic bind-pose Head/Neck quaternions BEFORE mixer mutates them!
+  // Flexible bone discovery across Mixamo / generic humanoid rigs
   const bones = {
-    hips: root.getObjectByName('mixamorigHips') || null,
-    spine: root.getObjectByName('mixamorigSpine') || null,
-    neck: root.getObjectByName('mixamorigNeck') || null,
-    head: root.getObjectByName('mixamorigHead') || null,
-    upLegL: root.getObjectByName('mixamorigLeftUpLeg') || null,
-    legL: root.getObjectByName('mixamorigLeftLeg') || null,
-    upLegR: root.getObjectByName('mixamorigRightUpLeg') || null,
-    legR: root.getObjectByName('mixamorigRightLeg') || null,
-    rightHand: root.getObjectByName('mixamorigRightHand') || null,
-    rightArm: root.getObjectByName('mixamorigRightArm') || null,
+    hips: findBoneFlexible(root, [/hips$/i, /pelvis/i]),
+    spine: findBoneFlexible(root, [/spine$/i]),
+    spine2: findBoneFlexible(root, [/spine2$/i, /chest/i]),
+    neck: findBoneFlexible(root, [/neck/i]),
+    head: findBoneFlexible(root, [/head$/i]),
+    upLegL: findBoneFlexible(root, [/leftupleg/i, /thigh.*l/i, /upleg.*l/i]),
+    legL: findBoneFlexible(root, [/leftleg$/i, /calf.*l/i, /shin.*l/i]),
+    footL: findBoneFlexible(root, [/lefttoe_end/i, /lefttoebase/i, /leftfoot/i]),
+    upLegR: findBoneFlexible(root, [/rightupleg/i, /thigh.*r/i, /upleg.*r/i]),
+    legR: findBoneFlexible(root, [/rightleg$/i, /calf.*r/i, /shin.*r/i]),
+    footR: findBoneFlexible(root, [/righttoe_end/i, /righttoebase/i, /rightfoot/i]),
+    rightHand: findBoneFlexible(root, [/righthand$/i, /hand.*r/i]),
   };
-  if (bones.head) bones.head.userData.bindQuat = bones.head.quaternion.clone();
-  if (bones.neck) bones.neck.userData.bindQuat = bones.neck.quaternion.clone();
+  for (const key of ['spine', 'spine2', 'neck', 'head', 'upLegL', 'upLegR', 'legL', 'legR']) {
+    if (bones[key]) bones[key].userData.bindQuat = bones[key].quaternion.clone();
+  }
 
   const mixer = new THREE.AnimationMixer(root);
   const actions = {};
+  const nativeClips = entry.animations || [];
 
-  const idleClip = entry.animations[0];
-  if (idleClip) actions.Idle = mixer.clipAction(idleClip);
-  if (sharedClips.has('Walk')) actions.Walk = mixer.clipAction(sharedClips.get('Walk'));
-  if (sharedClips.has('Run')) actions.Run = mixer.clipAction(sharedClips.get('Run'));
-  // Use SitMale horizontal-thigh chair clip as base for clean 85-deg bench silhouette on both M/F!
-  if (sharedClips.has('SitMale')) actions.Sit = mixer.clipAction(sharedClips.get('SitMale'));
+  // 1. Auto-discover clips in GLB animations array by keyword (`sit`, `seat`, `crouch`, `idle`, `walk`, `run`), with shared Meshy clip fallback
+  const nativeIdle = discoverClipByKeyword(nativeClips, /idle|wait|stand/i) || nativeClips[0] || null;
+  const nativeSit = discoverClipByKeyword(nativeClips, /sit|seat|crouch/i);
+  const nativeWalk = discoverClipByKeyword(nativeClips, /walk|move/i);
+  const nativeRun = discoverClipByKeyword(nativeClips, /run|sprint/i);
+
+  if (nativeIdle) actions.Idle = mixer.clipAction(nativeIdle);
+  const sitClip = nativeSit || sharedClips.get('SitMale') || null;
+  if (sitClip) actions.Sit = mixer.clipAction(sitClip);
   if (sharedClips.has('SitDoze')) actions.SitDoze = mixer.clipAction(sharedClips.get('SitDoze'));
+  if (nativeWalk || sharedClips.has('Walk')) actions.Walk = mixer.clipAction(nativeWalk || sharedClips.get('Walk'));
+  if (nativeRun || sharedClips.has('Run')) actions.Run = mixer.clipAction(nativeRun || sharedClips.get('Run'));
 
   if (actions.Idle) {
     actions.Idle.play();
@@ -203,7 +231,7 @@ function instantiateNormalizedPed(meta) {
     root.updateMatrixWorld(true);
   }
 
-  return { container, root, mixer, actions, bones, scale, worldHeight: meta.h };
+  return { container, root, mixer, actions, bones, hasDedicatedSitClip: Boolean(sitClip), scale, worldHeight: meta.h };
 }
 
 export function createCharacterVisual(trait, customPersona = null) {
@@ -214,6 +242,7 @@ export function createCharacterVisual(trait, customPersona = null) {
     mixer: built.mixer,
     actions: built.actions,
     bones: built.bones,
+    hasDedicatedSitClip: built.hasDedicatedSitClip,
     modelScale: built.scale,
     pedMeta: meta,
     appearanceSignature: meta.id,
