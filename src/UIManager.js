@@ -11,8 +11,9 @@ import {
 } from './ClayPortrait.js';
 
 export class UIManager {
-  constructor(camera) {
+  constructor(camera, mainRenderer = null) {
     this.camera = camera;
+    this.mainRenderer = mainRenderer;
     this.projVec = new THREE.Vector3();
 
     this.floatingLayer = document.getElementById('floating-layer');
@@ -32,7 +33,7 @@ export class UIManager {
     this.closeGuideBtn = document.getElementById('close-guide-btn');
 
     this.portraitCanvas = document.getElementById('portrait-canvas');
-    this.livePortrait = new LivePortraitRenderer(this.portraitCanvas);
+    this.livePortrait = new LivePortraitRenderer(this.portraitCanvas, this.mainRenderer);
     this.stateChipEl = document.getElementById('state-chip');
     this.traitNameEl = document.getElementById('trait-name');
 
@@ -81,14 +82,9 @@ export class UIManager {
     };
   }
 
-  spawnFloatingText(passenger, text, style = 'normal', duration = 1.2) {
-    if (!passenger || passenger.isEliminated) return;
-    const el = document.createElement('div');
-    el.className = `speech-bubble ${style}`;
-    el.textContent = text;
-    this.floatingLayer.appendChild(el);
-    this.activeBubbles.push({ el, passenger, fixedPos: passenger.position.clone(), ttl: duration });
-  }
+  // Speech bubbles 100% removed by Spec 4 (Pure 3D VFX only!)
+  spawnFloatingText() {}
+  updateFloatingBubbles() {}
 
   _renderStationProgress(stationIdx) {
     if (stationIdx === this.lastStationIdx) return;
@@ -216,17 +212,6 @@ export class UIManager {
       const label = phase === PHASES.TRANSFER ? '환승 마감' : '문 닫힘';
       el.innerHTML = `${WARN_SVG} ${label} ${Math.max(0, timer).toFixed(1)}s`;
     });
-  }
-
-  updateFloatingBubbles(dt) {
-    for (let i = this.activeBubbles.length - 1; i >= 0; i--) {
-      const b = this.activeBubbles[i];
-      if ((b.ttl -= dt) <= 0) { b.el.remove(); this.activeBubbles.splice(i, 1); continue; }
-      const pos = b.passenger && !b.passenger.isEliminated ? b.passenger.position : b.fixedPos;
-      const scr = this.projectToScreen(pos, 1.48);
-      b.el.style.left = `${THREE.MathUtils.clamp(scr.x, 76, window.innerWidth - 76)}px`;
-      b.el.style.top = `${Math.max(112, scr.y)}px`;
-    }
   }
 
   showResultModal({ isWin, title, desc, statsText }) {

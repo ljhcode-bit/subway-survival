@@ -1,220 +1,172 @@
 import * as THREE from 'three';
-import { SCENERY_ZONES } from './Config.js';
-
-export function makeSkyCanvas(zone) {
-  const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-
-  if (zone === SCENERY_ZONES.TUNNEL) {
-    // Realistic Seoul underground concrete tunnel wall: rough grime panels, expansion joints, steel pipes & emergency exit lamps
-    const g = ctx.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, '#0f1318');
-    g.addColorStop(0.35, '#252b34');
-    g.addColorStop(0.7, '#1c2129');
-    g.addColorStop(1, '#0b0e12');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    // Concrete grain noise & vertical water stain streaks
-    for (let i = 0; i < 1800; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.09)';
-      ctx.fillRect((i * 89) % 1024, (i * 53) % 512, 3 + (i % 5), 3);
-    }
-    ctx.strokeStyle = 'rgba(15, 20, 28, 0.75)';
-    ctx.lineWidth = 4;
-    for (let x = 0; x < 1024; x += 128) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
-      ctx.fillStyle = 'rgba(0,0,0,0.16)';
-      ctx.fillRect(x + 2, 0, 18, 512);
-    }
-
-    // Industrial horizontal conduit pipes with metallic highlight & brackets
-    const pipeYs = [125, 152, 295, 322, 345];
-    pipeYs.forEach((py, idx) => {
-      const pg = ctx.createLinearGradient(0, py - 8, 0, py + 10);
-      pg.addColorStop(0, '#475569'); pg.addColorStop(0.4, '#94a3b8'); pg.addColorStop(1, '#1e293b');
-      ctx.fillStyle = pg;
-      ctx.fillRect(0, py - 7, 1024, idx % 2 === 0 ? 13 : 9);
-      ctx.fillStyle = '#0f172a';
-      for (let bx = 32; bx < 1024; bx += 128) ctx.fillRect(bx, py - 10, 8, 19);
-    });
-
-    // Realistic warm wall-mounted tunnel maintenance bulbs + green emergency evacuation arrows (NO plain cyan rectangles!)
-    for (let x = 64; x < 1024; x += 256) {
-      const glow = ctx.createRadialGradient(x, 215, 4, x, 215, 68);
-      glow.addColorStop(0, 'rgba(254, 243, 199, 0.85)');
-      glow.addColorStop(0.35, 'rgba(245, 158, 11, 0.25)');
-      glow.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - 70, 145, 140, 140);
-      ctx.fillStyle = '#fef3c7';
-      ctx.beginPath(); ctx.roundRect(x - 14, 208, 28, 12, 4); ctx.fill();
-
-      // Green Korean subway tunnel emergency distance marker
-      ctx.fillStyle = '#065f46';
-      ctx.fillRect(x + 96, 238, 56, 24);
-      ctx.fillStyle = '#6ee7b7';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('비상구→', x + 100, 254);
-    }
-  } else if (zone === SCENERY_ZONES.HAN_RIVER) {
-    // Rich dusk sunset over Yeouido & Han River
-    const g = ctx.createLinearGradient(0, 0, 0, 325);
-    g.addColorStop(0, '#1e1b4b');
-    g.addColorStop(0.35, '#7c2d12');
-    g.addColorStop(0.7, '#ea580c');
-    g.addColorStop(0.92, '#fb923c');
-    g.addColorStop(1, '#fef08a');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1024, 325);
-
-    const sunGlow = ctx.createRadialGradient(730, 235, 12, 730, 235, 150);
-    sunGlow.addColorStop(0, '#ffffff');
-    sunGlow.addColorStop(0.28, '#fef08a');
-    sunGlow.addColorStop(0.65, 'rgba(251, 146, 60, 0.35)');
-    sunGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-    ctx.fillStyle = sunGlow;
-    ctx.fillRect(560, 80, 340, 250);
-
-    // Distant Namsan mountain ridge + Yeouido apartment complexes & 63 Building / Lotte Tower
-    ctx.fillStyle = 'rgba(49, 27, 56, 0.55)';
-    ctx.beginPath();
-    ctx.moveTo(0, 325); ctx.quadraticCurveTo(180, 245, 420, 310); ctx.quadraticCurveTo(720, 250, 1024, 315); ctx.lineTo(1024, 325); ctx.fill();
-
-    ctx.fillStyle = '#231528';
-    for (let x = 8; x < 1024; x += 34) {
-      const h = 36 + ((x * 43) % 82);
-      ctx.fillRect(x, 325 - h, 26, h);
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
-      for (let wy = 325 - h + 8; wy < 318; wy += 10) ctx.fillRect(x + 5, wy, 14, 3);
-      ctx.fillStyle = '#231528';
-    }
-    // Golden 63 Building & Lotte Tower silhouettes
-    ctx.fillStyle = '#3b1812';
-    ctx.beginPath(); ctx.moveTo(246, 325); ctx.lineTo(266, 168); ctx.lineTo(304, 168); ctx.lineTo(318, 325); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(542, 325); ctx.lineTo(563, 98); ctx.lineTo(573, 98); ctx.lineTo(594, 325); ctx.fill();
-
-    // Shimmering Han River water & golden sun-path reflections (윤슬)
-    const wg = ctx.createLinearGradient(0, 325, 0, 512);
-    wg.addColorStop(0, '#c2410c');
-    wg.addColorStop(0.28, '#1e3a8a');
-    wg.addColorStop(0.75, '#0f172a');
-    wg.addColorStop(1, '#090d16');
-    ctx.fillStyle = wg;
-    ctx.fillRect(0, 325, 1024, 187);
-
-    for (let i = 0; i < 160; i++) {
-      const ry = 330 + ((i * 23) % 170);
-      const spread = 40 + (ry - 325) * 0.85;
-      const rx = i < 95 ? 730 + (((i * 61) % 200) - 100) * (spread / 120) : (i * 103) % 1010;
-      ctx.fillStyle = i < 95 ? 'rgba(254, 240, 138, 0.68)' : 'rgba(251, 146, 60, 0.35)';
-      ctx.fillRect(rx, ry, 14 + (i % 28), 2.8);
-    }
-  } else {
-    // CITY_NIGHT: Deep layered Seoul metropolis skyline & glowing Korean neon signs
-    const g = ctx.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, '#040711');
-    g.addColorStop(0.55, '#0f172a');
-    g.addColorStop(1, '#1e1b4b');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    // Back layer dim towers
-    ctx.fillStyle = '#0b1120';
-    for (let x = 0; x < 1024; x += 52) ctx.fillRect(x, 120 + ((x * 29) % 140), 44, 400);
-
-    const neonColors = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#c084fc'];
-    const signs = ['치킨호프', '야근탈출', '24시카페', '코인노래방', '성수맛집', 'PT헬스장', '무한삼겹'];
-    let idx = 0;
-    for (let x = 8; x < 1024; x += 74) {
-      const bh = 210 + ((x * 57) % 235);
-      const by = 512 - bh;
-      ctx.fillStyle = '#111827';
-      ctx.fillRect(x, by, 64, bh);
-      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2; ctx.strokeRect(x, by, 64, bh);
-
-      for (let wy = by + 16; wy < 498; wy += 14) {
-        for (let wx = x + 6; wx < x + 56; wx += 11) {
-          if ((wx * 3 + wy + idx) % 4 !== 0) {
-            ctx.fillStyle = (wx + wy) % 7 === 0 ? '#fef08a' : (wx + wy) % 5 === 0 ? '#fed7aa' : '#bae6fd';
-            ctx.fillRect(wx, wy, 7, 8);
-          }
-        }
-      }
-      const ncol = neonColors[idx % neonColors.length];
-      ctx.strokeStyle = ncol; ctx.lineWidth = 2;
-      ctx.strokeRect(x + 4, by + 16, 56, 22);
-      ctx.fillStyle = ncol;
-      ctx.font = 'bold 12px sans-serif';
-      ctx.fillText(signs[idx % signs.length], x + 6, by + 31);
-      idx++;
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(2.4, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-export function makeFloorTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-
-  // Authentic Seoul Metro Line 2 Granite Floor (#8E949B) + Tactile Yellow Strip (#DFA32C)
-  ctx.fillStyle = '#8E949B';
-  ctx.fillRect(0, 0, 512, 256);
-
-  for (let i = 0; i < 1600; i++) {
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.22)' : i % 3 === 1 ? 'rgba(30,41,59,0.22)' : 'rgba(100,116,139,0.25)';
-    ctx.fillRect((i * 79) % 512, (i * 47) % 256, 2 + (i % 2), 2);
-  }
-
-  ctx.strokeStyle = 'rgba(51, 65, 85, 0.32)';
-  ctx.lineWidth = 1.5;
-  for (let x = 0; x <= 512; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke(); }
-  for (let y = 0; y <= 256; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
-
-  ctx.fillStyle = '#DFA32C';
-  ctx.fillRect(0, 150, 512, 18);
-  ctx.strokeStyle = '#78500d';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(0, 150, 512, 18);
-  ctx.fillStyle = '#c2891d';
-  for (let x = 0; x < 512; x += 16) ctx.fillRect(x + 3, 153, 10, 12);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(3, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 export function makeHeaderBannerTexture() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f1f5f9'; ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = '#e5e7eb'; ctx.fillRect(0, 0, 1024, 128);
   ctx.fillStyle = '#ffffff'; ctx.fillRect(310, 12, 404, 104);
   ctx.strokeStyle = '#00a84d'; ctx.lineWidth = 6; ctx.strokeRect(310, 12, 404, 104);
   ctx.beginPath(); ctx.moveTo(335, 68); ctx.lineTo(690, 68); ctx.stroke();
-  ['신도림', '당산(한강)', '합정', '성수', '잠실'].forEach((s, idx) => {
+  ['신도림', '당산(한강)', '을지로', '성수', '사당'].forEach((s, idx) => {
     const sx = 350 + idx * 80;
     ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, 68, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#0f172a'; ctx.font = 'bold 16px sans-serif'; ctx.fillText(s, sx - 22, 45);
   });
-  ctx.fillStyle = '#fef08a'; ctx.fillRect(18, 14, 270, 100);
-  ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 24px sans-serif'; ctx.fillText('도장깨기 정형외과', 36, 54);
-  ctx.fillStyle = '#1e293b'; ctx.font = 'bold 16px sans-serif'; ctx.fillText('무릎 압사·다리 저림 전문!', 38, 88);
-  ctx.fillStyle = '#dbeafe'; ctx.fillRect(736, 14, 270, 100);
-  ctx.fillStyle = '#1d4ed8'; ctx.font = 'bold 23px sans-serif'; ctx.fillText('야근없는 코딩학원', 756, 54);
-  ctx.fillStyle = '#334155'; ctx.font = 'bold 16px sans-serif'; ctx.fillText('앉아서 출근하는 그날까지', 758, 88);
+  ctx.fillStyle = '#e2d9c8'; ctx.fillRect(18, 14, 270, 100);
+  ctx.fillStyle = '#7f1d1d'; ctx.font = 'bold 23px sans-serif'; ctx.fillText('서울척추정형외과', 36, 54);
+  ctx.fillStyle = '#1e293b'; ctx.font = 'bold 15px sans-serif'; ctx.fillText('출퇴근 무릎·허리 통증 클리닉', 38, 86);
+  ctx.fillStyle = '#d1dce8'; ctx.fillRect(736, 14, 270, 100);
+  ctx.fillStyle = '#1e3a8a'; ctx.font = 'bold 22px sans-serif'; ctx.fillText('을지로 직무아카데미', 754, 54);
+  ctx.fillStyle = '#334155'; ctx.font = 'bold 15px sans-serif'; ctx.fillText('국비지원 데이터·AI 야간반', 758, 86);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates wide non-repeating continuous storytelling panorama backdrops (2048x512, clamp/single-span or ultra-long scroll)!
+ * ZERO stamped `비상구->` tiles!
+ */
+export function makePanoramaBackdrop(zone) {
+  const c = document.createElement('canvas');
+  c.width = 2048;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+
+  if (zone === 'TUNNEL') {
+    const g = ctx.createLinearGradient(0, 0, 0, 512);
+    g.addColorStop(0, '#090b0f'); g.addColorStop(0.45, '#1b2028'); g.addColorStop(1, '#07090c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 2048, 512);
+
+    // Non-uniform weathered concrete form-work stains & varied expansion joints
+    let xCursor = 0;
+    let seed = 17;
+    while (xCursor < 2048) {
+      seed = (seed * 16807) % 2147483647;
+      const segW = 90 + (seed % 135);
+      ctx.fillStyle = `rgba(255,255,255,${((seed % 7) * 0.004).toFixed(3)})`;
+      ctx.fillRect(xCursor, 40, segW - 3, 430);
+      ctx.fillStyle = 'rgba(8,10,14,0.75)';
+      ctx.fillRect(xCursor + segW - 3, 0, 3, 512);
+      // Random moisture seepage streak
+      if (seed % 3 === 0) {
+        const sg = ctx.createLinearGradient(0, 70, 0, 380);
+        sg.addColorStop(0, 'rgba(15,20,25,0.45)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sg; ctx.fillRect(xCursor + 20, 70, 14 + (seed % 25), 310);
+      }
+      xCursor += segW;
+    }
+    for (let i = 0; i < 3200; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
+      ctx.fillRect((i * 173) % 2048, (i * 67) % 512, 3, 3);
+    }
+  } else if (zone === 'HAN_RIVER') {
+    // Continuous Journey Panorama: Tunnel Retaining Wall -> Olympic-daero Riverside -> Yeouido 63 Bldg & Twin Towers -> Sunset River -> Downtown Overpass!
+    const sky = ctx.createLinearGradient(0, 0, 0, 330);
+    sky.addColorStop(0, '#17182f'); sky.addColorStop(0.38, '#5c2826'); sky.addColorStop(0.75, '#c85a28'); sky.addColorStop(1, '#f4b860');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, 2048, 330);
+
+    // Low setting sun glow at x=1280
+    const sun = ctx.createRadialGradient(1280, 245, 10, 1280, 245, 220);
+    sun.addColorStop(0, '#fff7d6'); sun.addColorStop(0.3, 'rgba(251,146,60,0.55)'); sun.addColorStop(1, 'rgba(251,146,60,0)');
+    ctx.fillStyle = sun; ctx.fillRect(1020, 40, 520, 290);
+
+    // Distant mountain ridge across entire 2048px span (asymmetric natural spline)
+    ctx.fillStyle = 'rgba(32, 22, 38, 0.65)';
+    ctx.beginPath(); ctx.moveTo(0, 330);
+    [0, 260, 540, 880, 1220, 1580, 1840, 2048].forEach((px, i) => {
+      ctx.lineTo(px, [285, 250, 295, 265, 305, 255, 280, 290][i]);
+    });
+    ctx.lineTo(2048, 330); ctx.fill();
+
+    // Unique Yeouido Skyline Cluster (x = 620..1520): 63 Building, Twin Towers, IFC, Riverside Apartments (each drawn ONCE!)
+    ctx.fillStyle = '#211824';
+    // 63 Building
+    ctx.beginPath(); ctx.moveTo(740, 330); ctx.lineTo(762, 148); ctx.lineTo(804, 148); ctx.lineTo(822, 330); ctx.fill();
+    // Parc1 / Twin Towers
+    ctx.fillRect(920, 132, 46, 198); ctx.fillRect(976, 156, 42, 174);
+    ctx.fillStyle = '#ef4444'; ctx.fillRect(922, 132, 4, 198); ctx.fillRect(978, 156, 4, 174);
+    // Asymmetric apartment complexes & office towers
+    let bx = 60;
+    let bSeed = 41;
+    while (bx < 2000) {
+      bSeed = (bSeed * 48271) % 2147483647;
+      const bw = 24 + (bSeed % 38);
+      const bh = (bx > 680 && bx < 1450 ? 55 : 30) + (bSeed % 85);
+      if (Math.abs(bx - 780) > 60 && Math.abs(bx - 960) > 70) {
+        ctx.fillStyle = '#1e1622';
+        ctx.fillRect(bx, 330 - bh, bw, bh);
+        ctx.fillStyle = 'rgba(253, 215, 130, 0.28)';
+        for (let wy = 330 - bh + 8; wy < 322; wy += 11) ctx.fillRect(bx + 4, wy, bw - 8, 2.5);
+      }
+      bx += bw + 12 + (bSeed % 34);
+    }
+
+    // Han River Water & Shimmering Sunset Path
+    const wg = ctx.createLinearGradient(0, 330, 0, 512);
+    wg.addColorStop(0, '#9a3c1e'); wg.addColorStop(0.32, '#1d2d44'); wg.addColorStop(1, '#0b1019');
+    ctx.fillStyle = wg; ctx.fillRect(0, 330, 2048, 182);
+    for (let i = 0; i < 240; i++) {
+      const ry = 334 + ((i * 31) % 170);
+      const rx = i < 150 ? 1280 + (((i * 73) % 340) - 170) * ((ry - 315) / 140) : (i * 197) % 2020;
+      ctx.fillStyle = i < 150 ? 'rgba(254, 232, 138, 0.58)' : 'rgba(234, 118, 55, 0.25)';
+      ctx.fillRect(rx, ry, 16 + (i % 34), 2.5);
+    }
+  } else {
+    // CITY_NIGHT: Non-repeating 2048px Asymmetric Seoul Night Metropolis (rooftop spires, water tanks, varied window grids, Korean signs)
+    const g = ctx.createLinearGradient(0, 0, 0, 512);
+    g.addColorStop(0, '#05070e'); g.addColorStop(0.6, '#0d1322'); g.addColorStop(1, '#171c30');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 2048, 512);
+
+    const signs = ['을지로골뱅이', '24시사우나', '성수수제화', '강남성형외과', '세운전자', '직장인포차', '프리미엄독서실', '한우곱창', '법무법인', '스크린골프', '약국', '편의점'];
+    const neonCols = ['#e2e8f0', '#fbbf24', '#38bdf8', '#f87171', '#a7f3d0'];
+    let x = 12, sIdx = 0, seed = 97;
+    while (x < 2010) {
+      seed = (seed * 16807) % 2147483647;
+      const bw = 54 + (seed % 68);
+      const bh = 165 + ((seed >> 4) % 280);
+      const by = 512 - bh;
+      ctx.fillStyle = (seed % 3 === 0) ? '#0f141e' : '#151b26';
+      ctx.fillRect(x, by, bw, bh);
+
+      // Rooftop antenna spire or water tank
+      if (seed % 3 === 0) {
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(x + bw * 0.5 - 2, by - 28, 3, 28);
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(x + bw * 0.5, by - 30, 2.8, 0, Math.PI * 2); ctx.fill();
+      } else if (seed % 4 === 1) {
+        ctx.fillStyle = '#1e3a5f'; ctx.fillRect(x + 12, by - 14, 18, 14);
+      }
+
+      // Varied architectural window patterns (horizontal office bands vs residential grids)
+      const isOfficeCurtain = seed % 2 === 0;
+      const stepY = isOfficeCurtain ? 12 : 16;
+      const stepX = isOfficeCurtain ? 9 : 14;
+      for (let wy = by + 20; wy < 498; wy += stepY) {
+        const floorLit = ((wy + seed) % 5) !== 0;
+        for (let wx = x + 7; wx < x + bw - 10; wx += stepX) {
+          if (floorLit && ((wx * 7 + wy * 3 + seed) % 4 !== 0)) {
+            ctx.fillStyle = (wx + wy) % 6 === 0 ? 'rgba(253, 224, 140, 0.78)' : 'rgba(205, 228, 248, 0.65)';
+            ctx.fillRect(wx, wy, stepX - 3, stepY - 5);
+          }
+        }
+      }
+
+      if (seed % 2 === 0 || sIdx < 12) {
+        const nc = neonCols[sIdx % neonCols.length];
+        ctx.fillStyle = 'rgba(10,14,22,0.9)'; ctx.fillRect(x + 5, by + 18, bw - 10, 20);
+        ctx.strokeStyle = nc; ctx.lineWidth = 1.5; ctx.strokeRect(x + 5, by + 18, bw - 10, 20);
+        ctx.fillStyle = nc; ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(signs[sIdx % signs.length], x + 8, by + 32, bw - 16);
+        sIdx++;
+      }
+      x += bw + 8 + (seed % 22);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  // Show only 38% of the 2048px canvas at once so the panorama takes >25 seconds before wrapping!
+  tex.repeat.set(0.38, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

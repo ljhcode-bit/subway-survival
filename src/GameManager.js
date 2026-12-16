@@ -4,17 +4,19 @@ import { Passenger } from './Passenger.js';
 import { BotAI } from './BotAI.js';
 import { CrushBattleManager } from './CrushBattle.js';
 import { AisleObstacles } from './AisleObstacles.js';
+import { VFXManager } from './VFXManager.js';
 import { resolveAislePhysics, executeTraitSkill } from './PhysicsAndSkills.js';
 import { resetUniqueCommuterDeck } from './AssetLoader.js';
 
 export class GameManager {
   constructor(scene, subwayCar, platformStation, sceneryManager, uiManager, soundManager) {
     Object.assign(this, { scene, subwayCar, platform: platformStation, scenery: sceneryManager, ui: uiManager, sound: soundManager });
+    this.vfx = new VFXManager(scene);
     this.botAI = new BotAI(this);
     this.obstacles = new AisleObstacles(scene, uiManager);
     this.shakeIntensity = 0;
     this.addShake = (amt) => { this.shakeIntensity = Math.min(1.2, this.shakeIntensity + amt); };
-    this.crushManager = new CrushBattleManager(this.ui, this.sound, this.addShake);
+    this.crushManager = new CrushBattleManager(this.vfx, this.sound, this.addShake);
 
     Object.assign(this, {
       passengers: [], player: null, stationIndex: 0, survivedStations: 0,
@@ -49,8 +51,7 @@ export class GameManager {
     if (p.seatSlot) { p.standUp(0.68, 2.0); this.spaceHandledTap = true; return; }
     const emptySlot = this._findNearestSlot(p.position, 0.98, true);
     if (emptySlot) {
-      if (p.stunTimer > 0) this.ui.spawnFloatingText(p, '쥐남 스턴!', 'danger', 1.0);
-      else if (!p.canFitInSeat(emptySlot)) this.ui.spawnFloatingText(p, '좁아서 착석 불가!', 'warn', 1.1);
+      if (p.stunTimer > 0 || !p.canFitInSeat(emptySlot)) this.vfx.spawnSteamBurst(p.position);
       else if (p.sitOnSeat(emptySlot)) { this.onPassengerSeated(p, emptySlot); this.spaceHandledTap = true; }
       return;
     }
@@ -72,6 +73,7 @@ export class GameManager {
 
   startNewGame() {
     resetUniqueCommuterDeck();
+    this.vfx.clear();
     this.subwayCar.initGLBProps();
     this.crushManager.reset();
     for (const p of this.passengers) p.dispose();
@@ -119,7 +121,7 @@ export class GameManager {
       this.platform.arriveAtStation(curStation.name, true);
       this.sound.playDoorChime();
       for (const p of this.passengers) { p.hasTransferred = false; if (p.seatSlot) p.standUp(0.65, 1.8); }
-      this.ui.spawnFloatingText(this.player, '당역 종착! 맞은편 열차로 환승!', 'warn', 2.2);
+      this.vfx.spawnShockwave(this.player.position, 0xf59e0b, 4.5);
     } else if (newPhase === PHASES.STOP) {
       this.subwayCar.trainSpeed = 0; this.subwayCar.setDoorsOpen(true);
       this.platform.arriveAtStation(curStation.name, false);
@@ -174,7 +176,7 @@ export class GameManager {
     for (const p of this.passengers) {
       if (p.isEliminated || !p.isCompetitor || (!p.isExhausted && p.stamina > 0)) continue;
       if (p.seatSlot) p.standUp(0.65, 1.0);
-      p.isExitingTrain = true; this.ui.spawnFloatingText(p, '탈진 하차!', 'danger', 1.5);
+      p.isExitingTrain = true; this.vfx.spawnSteamBurst(p.position);
       if (p.isPlayer) setTimeout(() => { if (!this.isGameOver && this.player?.isExitingTrain) { this.player.isEliminated = true; this._endGame(false, '다리 힘이 풀려 하차 인파에 휩쓸려 내렸습니다!'); } }, 1400);
     }
   }
@@ -199,11 +201,12 @@ export class GameManager {
   }
 
   onPassengerSeated(p, slot) {
-    if (slot.isPlatformBench) return this.ui.spawnFloatingText(p, '+FAST HEAL!', 'green', 1.4);
+    if (slot.isPlatformBench) return this.vfx.spawnAuraBurst(p.position, 0x10b981);
     const neighbors = [slot.leftSlot?.occupant, slot.rightSlot?.occupant].filter(Boolean);
-    if (p.trait.id === TRAIT_TYPES.IDOL || neighbors.some((n) => n.trait.id === TRAIT_TYPES.IDOL)) this.ui.spawnFloatingText(p, '+HEART HEAL!', 'pink', 1.2);
+    if (p.trait.id === TRAIT_TYPES.IDOL || neighbors.some((n) => n.trait.id === TRAIT_TYPES.IDOL)) this.vfx.spawnAuraBurst(p.position, 0xf472b6);
+    else if (p.trait.id === TRAIT_TYPES.GYMBRO) this.vfx.spawnShockwave(p.position, 0xef4444, 2.2);
   }
-  useCharacterSkill(u) { executeTraitSkill(u, this.passengers, this.subwayCar.seatSlots, this.ui, this.sound, this.addShake); }
+  useCharacterSkill(u) { executeTraitSkill(u, this.passengers, this.subwayCar.seatSlots, this.vfx, this.sound, this.addShake); }
   getAliveCompetitors() { return this.passengers.filter((p) => p.isCompetitor && !p.isEliminated); }
   _checkWinOrLoss() {
     if (this.isGameOver) return;
@@ -227,7 +230,7 @@ export class GameManager {
       this._updatePlayerInput(dt);
       if (this.phase === PHASES.TRANSFER && this.player.position.z <= -4.95 && !this.player.hasTransferred) {
         this.player.hasTransferred = true;
-        this.ui.spawnFloatingText(this.player, '성수 열차 환승 성공!', 'green', 1.5);
+        this.vfx.spawnAuraBurst(this.player.position, 0x10b981);
       }
       this.crushManager.update(dt);
       this.botAI.update(dt, this.phase, this.phaseElapsed, rem, this.subwayCar, this.platform, this.passengers);
@@ -235,8 +238,9 @@ export class GameManager {
       this.obstacles.update(dt, this.passengers, this.subwayCar.bounds, this.subwayCar.trainSpeed);
     }
 
-    const cbs = { onCramp: (p) => this.ui.spawnFloatingText(p, '쥐났다!', 'danger', 1.3), onStressBurst: (p) => this.ui.spawnFloatingText(p, '멘탈 폭발!', 'danger', 1.3), onExhausted: (p) => { if (this.phase === PHASES.STOP) this._sweepExhausted(); } };
+    const cbs = { onCramp: (p) => this.vfx.spawnSteamBurst(p.position), onStressBurst: (p) => this.vfx.spawnSteamBurst(p.position), onExhausted: (p) => { this.vfx.spawnSteamBurst(p.position); if (this.phase === PHASES.STOP) this._sweepExhausted(); } };
     for (const p of this.passengers) p.updateGaugesAndVisuals(dt, cbs);
+    this.vfx.update(dt);
 
     this.currentImpulseX = THREE.MathUtils.lerp(this.currentImpulseX, 0, dt * 4.5);
     this.subwayCar.update(dt, this.currentImpulseX);

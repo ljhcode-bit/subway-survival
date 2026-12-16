@@ -47,12 +47,13 @@ export class AisleObstacles {
       damping: 7.2,
     });
 
-    // 3. Giant Hiking Backpack Commuter GLB (`char_elder.glb` with oversized backpack)
-    const { container: hikerMesh } = createCharacterVisual(getTraitByIndex(3), 'elder', true);
-    this.scene.add(hikerMesh);
+    // 3. Giant Hiking Backpack Commuter GLB (Authentic Meshy elder ped with Idle AnimationMixer!)
+    const hikerBuilt = createCharacterVisual(getTraitByIndex(3), 'elder');
+    this.scene.add(hikerBuilt.container);
     this.items.push({
       type: 'backpacker',
-      mesh: hikerMesh,
+      mesh: hikerBuilt.container,
+      mixer: hikerBuilt.mixer,
       pos: new THREE.Vector3(stationIdx >= 4 ? 0.05 : 0.35, 0, -0.05),
       vel: new THREE.Vector3(),
       radius: 0.45,
@@ -81,6 +82,7 @@ export class AisleObstacles {
         it.vel.x += Math.sin(performance.now() * 0.0022) * 1.35 * dt;
       }
       if (it.type === 'backpacker') {
+        if (it.mixer) it.mixer.update(dt);
         if ((it.spinTimer -= dt) <= 0) {
           it.spinTimer = 3.5 + Math.random() * 1.8;
           it.spinning = 0.55;

@@ -78,20 +78,21 @@ export function resolveAislePhysics(passengers, bounds, dt, doorsOpen = false, p
   }
 }
 
-export function executeTraitSkill(u, passengers, seatSlots, ui, sound, addShake) {
+export function executeTraitSkill(u, passengers, seatSlots, vfx, sound, addShake) {
   if (!u || u.isEliminated || u.isExhausted || u.stunTimer > 0 || u.inCrushTower || u.skillCooldownTimer > 0) return;
   const tid = u.trait.id;
+  u.reactionTimer = 0.45;
 
   if (tid === TRAIT_TYPES.OFFICE) {
     if (!u.seatSlot || u.onPlatformBench) return;
     u.fakeBaitTimer = 4.0;
     u.skillCooldownTimer = u.trait.skillCooldown;
-    if (u.isPlayer) ui.spawnFloatingText(u, '내릴 척 페이크!', 'warn', 1.2);
+    vfx?.spawnShockwave(u.position, 0x38bdf8, 2.5);
   } else if (tid === TRAIT_TYPES.GYMBRO) {
     u.skillCooldownTimer = u.trait.skillCooldown;
     sound.playHit();
     addShake(0.35);
-    ui.spawnFloatingText(u, '어깨 박스아웃!', 'danger', 1.2);
+    vfx?.spawnShockwave(u.position, 0xef4444, 5.8);
     for (const o of passengers) {
       if (o === u || o.isEliminated || o.seatSlot || o.inCrushTower) continue;
       const diff = new THREE.Vector3().subVectors(o.position, u.position).setY(0);
@@ -99,12 +100,13 @@ export function executeTraitSkill(u, passengers, seatSlots, ui, sound, addShake)
       if (d < 1.85) {
         o.velocity.addScaledVector(diff.normalize(), (8.8 / o.trait.mass) * (1.15 - d / 2.4));
         o.isHoldingStrap = false;
+        o.reactionTimer = 0.4;
       }
     }
   } else if (tid === TRAIT_TYPES.ELDER) {
     if (u.seatSlot) return;
     u.skillCooldownTimer = u.trait.skillCooldown;
-    ui.spawnFloatingText(u, '에헴! 헛기침!', 'warn', 1.3);
+    vfx?.spawnSonicWave(u.position, u.facingAngle);
     for (const s of seatSlots) {
       const t = s.occupant;
       if (!t || t === u || t.inCrushTower || u.position.distanceTo(s.standFrontPos) >= 1.5) continue;
@@ -113,20 +115,24 @@ export function executeTraitSkill(u, passengers, seatSlots, ui, sound, addShake)
         t.stress = 20;
         t.standUp(0.76, 2.5);
         t.velocity.x = t.position.x >= u.position.x ? 2.5 : -2.5;
+        vfx?.spawnSteamBurst(t.position);
       }
     }
   } else if (tid === TRAIT_TYPES.DRUNK) {
     u.skillCooldownTimer = u.trait.skillCooldown;
-    ui.spawnFloatingText(u, '트림 독가스!', 'green', 1.3);
+    vfx?.spawnGasCloud(u.position);
     for (const o of passengers) {
       if (o !== u && !o.isEliminated && o.position.distanceTo(u.position) < 2.2) {
         o.stress = Math.min(100, o.stress + 52);
-        if (!o.isCompetitor && o.seatSlot && !o.inCrushTower) o.standUp(0.75, 2.4);
+        if (!o.isCompetitor && o.seatSlot && !o.inCrushTower) {
+          o.standUp(0.75, 2.4);
+          vfx?.spawnSteamBurst(o.position);
+        }
       }
     }
   } else if (tid === TRAIT_TYPES.IDOL) {
     u.skillCooldownTimer = u.trait.skillCooldown;
-    ui.spawnFloatingText(u, '심쿵 윙크!', 'pink', 1.3);
+    vfx?.spawnAuraBurst(u.position, 0xf472b6);
     for (const o of passengers) {
       if (o !== u && !o.isEliminated && !o.seatSlot && o.position.distanceTo(u.position) < 2.5) {
         o.charmSlowTimer = 1.6;

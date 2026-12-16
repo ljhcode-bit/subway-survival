@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { BALANCE, TRAIT_TYPES } from './Config.js';
 
 export class CrushBattleManager {
-  constructor(uiManager, soundManager, onCameraShake) {
-    this.ui = uiManager;
+  constructor(vfxManager, soundManager, onCameraShake) {
+    this.vfx = vfxManager;
     this.sound = soundManager;
     this.onShake = onCameraShake;
-    this.towers = []; // { slot, members: [tier1_bottom, tier2, tier3?], gauge: 50, bounceTime: 0 }
+    this.towers = [];
   }
 
   reset() {
@@ -52,9 +52,7 @@ export class CrushBattleManager {
     attacker.velocity.set(0, 0, 0);
     if (this.sound) this.sound.playHit();
     if (this.onShake) this.onShake(0.32);
-
-    const tierLabel = tower.members.length === 3 ? '3단 인간탑 합체!!' : '무릎 위 침공!!';
-    this.ui.spawnFloatingText(attacker, tierLabel, 'danger', 1.2);
+    this.vfx?.spawnShockwave(slot.position, 0xf59e0b, 3.2);
     return true;
   }
 
@@ -91,7 +89,7 @@ export class CrushBattleManager {
         rider.position.set(t.slot.standFrontPos.x + (k - 1.5) * 0.4, 0, t.slot.standFrontPos.z + 0.3);
         rider.velocity.set((Math.random() - 0.5) * 8, 0, 3.8);
         rider.stunTimer = 1.8;
-        this.ui.spawnFloatingText(rider, '급정거 와르르!!', 'warn', 1.3);
+        this.vfx?.spawnSteamBurst(rider.position);
       }
       this.towers.splice(i, 1);
     }
@@ -123,7 +121,7 @@ export class CrushBattleManager {
               att.stunTimer = 2.2;
               att.position.set(t.slot.standFrontPos.x, 0, t.slot.standFrontPos.z + 0.35);
               att.velocity.set((Math.random() - 0.5) * 4, 0, 5.2);
-              this.ui.spawnFloatingText(att, '패륜 양심 가책!!', 'danger', 1.5);
+              this.vfx?.spawnSteamBurst(att.position);
               t.members.splice(k, 1);
             }
           }
@@ -194,7 +192,8 @@ export class CrushBattleManager {
     victim.stamina = 0;
     victim.isExhausted = true;
     victim.standUp(0.88, 4.2);
-    this.ui.spawnFloatingText(victim, '납작 압사!!', 'danger', 1.8);
+    this.vfx?.spawnShockwave(slot.position, 0xef4444, 5.2);
+    this.vfx?.spawnSteamBurst(victim.position);
 
     // 2nd floor takes the seat!
     winner.inCrushTower = false;
@@ -217,7 +216,7 @@ export class CrushBattleManager {
     const defender = t.members[0];
     defender.inCrushTower = false;
     defender.squashRatio = 1.0;
-    this.ui.spawnFloatingText(defender, '철벽 방어!!', 'normal', 1.3);
+    this.vfx?.spawnShockwave(t.slot.position, 0x3b82f6, 4.2);
 
     if (this.sound) this.sound.playHit();
     if (this.onShake) this.onShake(0.42);
@@ -229,7 +228,7 @@ export class CrushBattleManager {
       att.stunTimer = 2.5;
       att.position.set(t.slot.standFrontPos.x + (k - 1.5) * 0.35, 0, t.slot.standFrontPos.z + 0.3);
       att.velocity.set((Math.random() - 0.5) * 5.5, 0, 5.8);
-      this.ui.spawnFloatingText(att, '튕겨남! (-15)', 'warn', 1.3);
+      this.vfx?.spawnSteamBurst(att.position);
     }
     this.towers.splice(idx, 1);
   }

@@ -1,3 +1,4 @@
+import './style.css';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { PHASES } from './Config.js';
@@ -7,7 +8,7 @@ import { SceneryManager } from './SceneryManager.js';
 import { UIManager } from './UIManager.js';
 import { SoundManager } from './SoundManager.js';
 import { GameManager } from './GameManager.js';
-import { preloadCharacterModels, resetUniqueCommuterDeck } from './AssetLoader.js';
+import { preloadCharacterModels } from './AssetLoader.js';
 
 const canvas = document.getElementById('subway-canvas');
 
@@ -19,8 +20,9 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// GTA Cinematic High-Contrast Mood Lighting (ACESFilmicToneMapping + Directional Window KeyLight + Ceiling Falloff)
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.96;
 
 // Studio Softbox PBR Environment Reflection (RoomEnvironment + PMREMGenerator) for metallic poles & glossy vinyl clay!
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -69,7 +71,7 @@ const interiorPts = [-3.2, 0, 3.2].map((lx) => {
 const subwayCar = new SubwayCar(scene);
 const platformStation = new PlatformStation(scene);
 const sceneryManager = new SceneryManager(scene, { ambient: ambientLight, dir: dirLight, interiorPts });
-const uiManager = new UIManager(camera);
+const uiManager = new UIManager(camera, renderer);
 const soundManager = new SoundManager();
 const gameManager = new GameManager(scene, subwayCar, platformStation, sceneryManager, uiManager, soundManager);
 
