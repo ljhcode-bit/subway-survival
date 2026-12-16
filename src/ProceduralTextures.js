@@ -32,84 +32,86 @@ export function makePanoramaBackdrop(zone) {
   c.height = 512;
   const ctx = c.getContext('2d');
 
-  if (zone === 'TUNNEL') {
+    if (zone === 'TUNNEL') {
     const g = ctx.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, '#090b0f'); g.addColorStop(0.45, '#1b2028'); g.addColorStop(1, '#07090c');
+    g.addColorStop(0, '#020305'); g.addColorStop(0.48, '#0b0e13'); g.addColorStop(1, '#020305');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 2048, 512);
 
-    // Non-uniform weathered concrete form-work stains & varied expansion joints
+    // Pitch-black underground concrete segments + subtle warm-orange & cyan-teal tunnel guide beacons!
     let xCursor = 0;
     let seed = 17;
     while (xCursor < 2048) {
       seed = (seed * 16807) % 2147483647;
       const segW = 90 + (seed % 135);
-      ctx.fillStyle = `rgba(255,255,255,${((seed % 7) * 0.004).toFixed(3)})`;
+      ctx.fillStyle = `rgba(255,255,255,${((seed % 6) * 0.003).toFixed(3)})`;
       ctx.fillRect(xCursor, 40, segW - 3, 430);
-      ctx.fillStyle = 'rgba(8,10,14,0.75)';
+      ctx.fillStyle = 'rgba(2,3,5,0.88)';
       ctx.fillRect(xCursor + segW - 3, 0, 3, 512);
-      // Random moisture seepage streak
-      if (seed % 3 === 0) {
-        const sg = ctx.createLinearGradient(0, 70, 0, 380);
-        sg.addColorStop(0, 'rgba(15,20,25,0.45)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = sg; ctx.fillRect(xCursor + 20, 70, 14 + (seed % 25), 310);
+      if (seed % 4 === 0) {
+        const isAmber = seed % 8 === 0;
+        const glow = ctx.createRadialGradient(xCursor + 42, 220, 2, xCursor + 42, 220, 44);
+        glow.addColorStop(0, isAmber ? 'rgba(251, 146, 60, 0.55)' : 'rgba(45, 212, 191, 0.48)');
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(xCursor, 170, 90, 100);
       }
       xCursor += segW;
     }
     for (let i = 0; i < 3200; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.12)';
       ctx.fillRect((i * 173) % 2048, (i * 67) % 512, 3, 3);
     }
   } else if (zone === 'HAN_RIVER') {
-    // Continuous Journey Panorama: Tunnel Retaining Wall -> Olympic-daero Riverside -> Yeouido 63 Bldg & Twin Towers -> Sunset River -> Downtown Overpass!
-    const sky = ctx.createLinearGradient(0, 0, 0, 330);
-    sky.addColorStop(0, '#17182f'); sky.addColorStop(0.38, '#5c2826'); sky.addColorStop(0.75, '#c85a28'); sky.addColorStop(1, '#f4b860');
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, 2048, 330);
+    // Nano-Banana Reference Atmospheric Golden-Hour Horizon (#9BB2C4 upper haze -> #D8D1C5 -> #F3D5B5 warm golden glow)!
+    const sky = ctx.createLinearGradient(0, 0, 0, 340);
+    sky.addColorStop(0.0, '#9BB2C4');
+    sky.addColorStop(0.42, '#C7CED2');
+    sky.addColorStop(0.76, '#EAD4BC');
+    sky.addColorStop(1.0, '#F3D5B5');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, 2048, 340);
 
-    // Low setting sun glow at x=1280
-    const sun = ctx.createRadialGradient(1280, 245, 10, 1280, 245, 220);
-    sun.addColorStop(0, '#fff7d6'); sun.addColorStop(0.3, 'rgba(251,146,60,0.55)'); sun.addColorStop(1, 'rgba(251,146,60,0)');
-    ctx.fillStyle = sun; ctx.fillRect(1020, 40, 520, 290);
+    // Soft diffused golden-hour sun bloom at x=1180 (hdr peak only at sun disc so panoramic sky stays rich #9BB2C4 -> #F3D5B5!)
+    const sun = ctx.createRadialGradient(1180, 235, 8, 1180, 235, 190);
+    sun.addColorStop(0, '#fffdf7');
+    sun.addColorStop(0.22, 'rgba(255, 228, 185, 0.65)');
+    sun.addColorStop(1, 'rgba(243, 213, 181, 0)');
+    ctx.fillStyle = sun; ctx.fillRect(980, 50, 400, 290);
 
-    // Distant mountain ridge across entire 2048px span (asymmetric natural spline)
-    ctx.fillStyle = 'rgba(32, 22, 38, 0.65)';
-    ctx.beginPath(); ctx.moveTo(0, 330);
+    // Atmospheric distant hills & Seoul riverside apartments/buildings softened by golden-hour haze!
+    ctx.fillStyle = 'rgba(124, 134, 146, 0.45)';
+    ctx.beginPath(); ctx.moveTo(0, 340);
     [0, 260, 540, 880, 1220, 1580, 1840, 2048].forEach((px, i) => {
-      ctx.lineTo(px, [285, 250, 295, 265, 305, 255, 280, 290][i]);
+      ctx.lineTo(px, [285, 252, 292, 266, 302, 256, 278, 288][i]);
     });
-    ctx.lineTo(2048, 330); ctx.fill();
+    ctx.lineTo(2048, 340); ctx.fill();
 
-    // Unique Yeouido Skyline Cluster (x = 620..1520): 63 Building, Twin Towers, IFC, Riverside Apartments (each drawn ONCE!)
-    ctx.fillStyle = '#211824';
-    // 63 Building
-    ctx.beginPath(); ctx.moveTo(740, 330); ctx.lineTo(762, 148); ctx.lineTo(804, 148); ctx.lineTo(822, 330); ctx.fill();
-    // Parc1 / Twin Towers
-    ctx.fillRect(920, 132, 46, 198); ctx.fillRect(976, 156, 42, 174);
-    ctx.fillStyle = '#ef4444'; ctx.fillRect(922, 132, 4, 198); ctx.fillRect(978, 156, 4, 174);
-    // Asymmetric apartment complexes & office towers
-    let bx = 60;
+    // Soft-hazed brick/concrete Seoul urban buildings & 63 Building silhouette matching reference window background!
+    ctx.fillStyle = 'rgba(132, 116, 106, 0.72)';
+    ctx.beginPath(); ctx.moveTo(740, 340); ctx.lineTo(762, 154); ctx.lineTo(804, 154); ctx.lineTo(822, 340); ctx.fill();
+    let bx = 40;
     let bSeed = 41;
     while (bx < 2000) {
       bSeed = (bSeed * 48271) % 2147483647;
-      const bw = 24 + (bSeed % 38);
-      const bh = (bx > 680 && bx < 1450 ? 55 : 30) + (bSeed % 85);
-      if (Math.abs(bx - 780) > 60 && Math.abs(bx - 960) > 70) {
-        ctx.fillStyle = '#1e1622';
-        ctx.fillRect(bx, 330 - bh, bw, bh);
-        ctx.fillStyle = 'rgba(253, 215, 130, 0.28)';
-        for (let wy = 330 - bh + 8; wy < 322; wy += 11) ctx.fillRect(bx + 4, wy, bw - 8, 2.5);
+      const bw = 38 + (bSeed % 54);
+      const bh = 55 + (bSeed % 115);
+      if (Math.abs(bx - 780) > 65) {
+        ctx.fillStyle = bSeed % 2 === 0 ? 'rgba(138, 118, 106, 0.78)' : 'rgba(118, 124, 132, 0.74)';
+        ctx.fillRect(bx, 340 - bh, bw, bh);
+        ctx.fillStyle = 'rgba(245, 232, 212, 0.35)';
+        for (let wy = 340 - bh + 10; wy < 330; wy += 14) ctx.fillRect(bx + 6, wy, bw - 12, 4);
       }
-      bx += bw + 12 + (bSeed % 34);
+      bx += bw + 14 + (bSeed % 28);
     }
 
-    // Han River Water & Shimmering Sunset Path
-    const wg = ctx.createLinearGradient(0, 330, 0, 512);
-    wg.addColorStop(0, '#9a3c1e'); wg.addColorStop(0.32, '#1d2d44'); wg.addColorStop(1, '#0b1019');
-    ctx.fillStyle = wg; ctx.fillRect(0, 330, 2048, 182);
-    for (let i = 0; i < 240; i++) {
-      const ry = 334 + ((i * 31) % 170);
-      const rx = i < 150 ? 1280 + (((i * 73) % 340) - 170) * ((ry - 315) / 140) : (i * 197) % 2020;
-      ctx.fillStyle = i < 150 ? 'rgba(254, 232, 138, 0.58)' : 'rgba(234, 118, 55, 0.25)';
-      ctx.fillRect(rx, ry, 16 + (i % 34), 2.5);
+    // Golden-Hour Han River / Viaduct Parapet & Warm Shimmer
+    const wg = ctx.createLinearGradient(0, 340, 0, 512);
+    wg.addColorStop(0, '#cbb7a4'); wg.addColorStop(0.38, '#8a99a8'); wg.addColorStop(1, '#586472');
+    ctx.fillStyle = wg; ctx.fillRect(0, 340, 2048, 172);
+    for (let i = 0; i < 180; i++) {
+      const ry = 344 + ((i * 31) % 155);
+      const rx = (i * 197) % 2020;
+      ctx.fillStyle = 'rgba(255, 244, 218, 0.45)';
+      ctx.fillRect(rx, ry, 20 + (i % 34), 2.5);
     }
   } else {
     // CITY_NIGHT: Non-repeating 2048px Asymmetric Seoul Night Metropolis (rooftop spires, water tanks, varied window grids, Korean signs)

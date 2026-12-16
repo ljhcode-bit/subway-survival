@@ -77,7 +77,9 @@ export class LivePortraitRenderer {
     const prevTarget = this.mainRenderer.getRenderTarget();
     const prevClearAlpha = this.mainRenderer.getClearAlpha();
     const prevClearColor = this.mainRenderer.getClearColor(new THREE.Color());
+    const prevToneMapping = this.mainRenderer.toneMapping;
 
+    this.mainRenderer.toneMapping = THREE.NoToneMapping;
     this.mainRenderer.setRenderTarget(this.rt);
     this.mainRenderer.setClearColor(0x000000, 0);
     this.mainRenderer.clear();
@@ -86,6 +88,7 @@ export class LivePortraitRenderer {
 
     this.mainRenderer.setRenderTarget(prevTarget);
     this.mainRenderer.setClearColor(prevClearColor, prevClearAlpha);
+    this.mainRenderer.toneMapping = prevToneMapping;
 
     // Flip WebGL bottom-up rows onto 2D portrait canvas with sRGB gamma boost
     const imgData = this.ctx2d.createImageData(128, 128);

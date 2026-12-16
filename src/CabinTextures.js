@@ -43,18 +43,20 @@ export function makeWeatheredFloorPBR() {
   const aCtx = aoC.getContext('2d');
   const hCtx = hgtC.getContext('2d');
 
-  // 1. Base Urban Granite Floor + Aisle Shoe-Traffic Wear & Scuffs
-  cCtx.fillStyle = '#6c737c'; cCtx.fillRect(0, 0, w, h);
-  rCtx.fillStyle = '#9a9a9a'; rCtx.fillRect(0, 0, w, h);
+  // 1. Base Cool-Grey Granite Floor (#7C8084) + Specular Polish & Aisle Scuffs
+  cCtx.fillStyle = '#7C8084'; cCtx.fillRect(0, 0, w, h);
+  rCtx.fillStyle = '#7a7a7a'; rCtx.fillRect(0, 0, w, h);
   hCtx.fillStyle = '#808080'; hCtx.fillRect(0, 0, w, h);
 
-  // AO Map: Deep ambient occlusion under back/front benches & wall corners!
+  // AO Map: Rich contact ambient occlusion under back/front benches, heater grilles & wall corners!
   const aoGrad = aCtx.createLinearGradient(0, 0, 0, h);
-  aoGrad.addColorStop(0.0, '#3a3a3a');
-  aoGrad.addColorStop(0.18, '#c8c8c8');
+  aoGrad.addColorStop(0.0, '#1e1e1e');
+  aoGrad.addColorStop(0.14, '#5a5a5a');
+  aoGrad.addColorStop(0.24, '#d4d4d4');
   aoGrad.addColorStop(0.5, '#ffffff');
-  aoGrad.addColorStop(0.82, '#c8c8c8');
-  aoGrad.addColorStop(1.0, '#383838');
+  aoGrad.addColorStop(0.76, '#d4d4d4');
+  aoGrad.addColorStop(0.86, '#5a5a5a');
+  aoGrad.addColorStop(1.0, '#1c1c1c');
   aCtx.fillStyle = aoGrad; aCtx.fillRect(0, 0, w, h);
 
   // Fine mineral stone speckles
@@ -86,19 +88,27 @@ export function makeWeatheredFloorPBR() {
     hCtx.beginPath(); hCtx.moveTo(0, i); hCtx.lineTo(w, i); hCtx.stroke();
   }
 
-  // 2. Embossed 3D Tactile Yellow Safety Strip (normalMap raised blisters!)
-  const stripY = 316, stripH = 26;
-  cCtx.fillStyle = '#c89020'; cCtx.fillRect(0, stripY, w, stripH);
-  cCtx.strokeStyle = '#4a3508'; cCtx.strokeRect(0, stripY, w, stripH);
-  rCtx.fillStyle = '#707070'; rCtx.fillRect(0, stripY, w, stripH);
-  for (let bx = 6; bx < w; bx += 14) {
-    for (let by = stripY + 6; by <= stripY + 19; by += 11) {
-      cCtx.fillStyle = '#e0a82e';
-      cCtx.beginPath(); cCtx.arc(bx, by, 3.6, 0, Math.PI * 2); cCtx.fill();
-      hCtx.fillStyle = '#ffffff';
-      hCtx.beginPath(); hCtx.arc(bx, by, 4.2, 0, Math.PI * 2); hCtx.fill();
+  // 2. Dual Embossed 3D Mustard-Yellow Tactile Safety Blocks (#D4A82A) along BOTH bench rows + doorway path (matching reference!)
+  const drawTactileStrip = (sy, sh) => {
+    cCtx.fillStyle = '#D4A82A'; cCtx.fillRect(0, sy, w, sh);
+    cCtx.strokeStyle = 'rgba(72, 54, 12, 0.65)'; cCtx.lineWidth = 1.5; cCtx.strokeRect(0, sy, w, sh);
+    rCtx.fillStyle = '#6e6e6e'; rCtx.fillRect(0, sy, w, sh);
+    for (let bx = 16; bx < w; bx += 32) {
+      cCtx.beginPath(); cCtx.moveTo(bx, sy); cCtx.lineTo(bx, sy + sh); cCtx.stroke();
     }
-  }
+    for (let bx = 6; bx < w; bx += 11) {
+      for (let by = sy + 6; by <= sy + sh - 5; by += 9) {
+        cCtx.fillStyle = '#e5bc42';
+        cCtx.beginPath(); cCtx.arc(bx, by, 3.0, 0, Math.PI * 2); cCtx.fill();
+        cCtx.fillStyle = 'rgba(110, 78, 12, 0.35)';
+        cCtx.beginPath(); cCtx.arc(bx + 0.9, by + 0.9, 3.0, 0, Math.PI * 2); cCtx.fill();
+        hCtx.fillStyle = '#ffffff';
+        hCtx.beginPath(); hCtx.arc(bx, by, 3.6, 0, Math.PI * 2); hCtx.fill();
+      }
+    }
+  };
+  drawTactileStrip(162, 24);
+  drawTactileStrip(326, 24);
 
   const map = new THREE.CanvasTexture(colC);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -128,26 +138,29 @@ export function makeMoquetteFabricPBR(baseHex) {
   rCtx.fillStyle = '#c4c4c4'; rCtx.fillRect(0, 0, s, s);
   hCtx.fillStyle = '#808080'; hCtx.fillRect(0, 0, s, s);
 
-  // Subtle transit moquette micro-pattern & dense fabric cross-weave normal map
-  for (let y = 0; y < s; y += 4) {
-    for (let x = 0; x < s; x += 4) {
-      const bright = (x + y) % 8 === 0;
-      cCtx.fillStyle = bright ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.11)';
+  // Subtle realistic velvet-moquette weave (no loud checkerboard dots — fine micro-plush fabric like reference!)
+  for (let y = 0; y < s; y += 2) {
+    for (let x = 0; x < s; x += 2) {
+      const n = ((x * 17 + y * 31) % 13) - 6;
+      cCtx.fillStyle = n > 0 ? `rgba(255,255,255,${(n * 0.0045).toFixed(4)})` : `rgba(0,0,0,${(-n * 0.007).toFixed(4)})`;
       cCtx.fillRect(x, y, 2, 2);
-      if ((x * 3 + y * 5) % 29 === 0) {
-        cCtx.fillStyle = 'rgba(180,210,255,0.12)';
-        cCtx.fillRect(x, y, 3, 2);
-      }
-      hCtx.fillStyle = bright ? '#c2c2c2' : '#4a4a4a';
-      hCtx.fillRect(x, y, 2, 3);
+      hCtx.fillStyle = (x + y) % 4 === 0 ? '#a8a8a8' : '#5e5e5e';
+      hCtx.fillRect(x, y, 2, 1);
     }
   }
 
-  // Seated wear shading & subtle crease wrinkles in center of cushion
-  const wear = cCtx.createRadialGradient(128, 138, 12, 128, 138, 108);
-  wear.addColorStop(0, 'rgba(0, 0, 0, 0.24)');
-  wear.addColorStop(0.7, 'rgba(0, 0, 0, 0.06)');
-  wear.addColorStop(1, 'rgba(255, 255, 255, 0.05)');
+  // Ergonomic bucket seat cushion seam & seated indentation shading + crease wrinkles
+  cCtx.strokeStyle = 'rgba(8, 14, 24, 0.42)';
+  cCtx.lineWidth = 3;
+  cCtx.strokeRect(10, 10, s - 20, s - 20);
+  hCtx.strokeStyle = '#2e2e2e';
+  hCtx.lineWidth = 4;
+  hCtx.strokeRect(10, 10, s - 20, s - 20);
+
+  const wear = cCtx.createRadialGradient(128, 138, 14, 128, 138, 118);
+  wear.addColorStop(0, 'rgba(0, 0, 0, 0.26)');
+  wear.addColorStop(0.62, 'rgba(0, 0, 0, 0.05)');
+  wear.addColorStop(1, 'rgba(255, 255, 255, 0.07)');
   cCtx.fillStyle = wear; cCtx.fillRect(0, 0, s, s);
 
   hCtx.strokeStyle = '#555555'; hCtx.lineWidth = 2;
@@ -220,5 +233,28 @@ export function makeTreadPlatePBR() {
   const normalMap = heightToNormalCanvas(hgtC, 2.8);
   map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
   map.repeat.set(6, 2); normalMap.repeat.set(6, 2);
+  return { map, normalMap };
+}
+
+export function makePerforatedGrillePBR() {
+  const w = 256, h = 64;
+  const colC = document.createElement('canvas'); colC.width = w; colC.height = h;
+  const hgtC = document.createElement('canvas'); hgtC.width = w; hgtC.height = h;
+  const cCtx = colC.getContext('2d'), hCtx = hgtC.getContext('2d');
+  cCtx.fillStyle = '#2d3136'; cCtx.fillRect(0, 0, w, h);
+  hCtx.fillStyle = '#909090'; hCtx.fillRect(0, 0, w, h);
+  cCtx.strokeStyle = '#181b1e'; cCtx.lineWidth = 3; cCtx.strokeRect(1, 1, w - 2, h - 2);
+  for (let y = 12; y <= h - 12; y += 10) {
+    for (let x = 10; x <= w - 10; x += 14) {
+      cCtx.fillStyle = '#0a0c0e';
+      cCtx.fillRect(x, y, 8, 4);
+      hCtx.fillStyle = '#101010';
+      hCtx.fillRect(x, y, 8, 4);
+    }
+  }
+  const map = new THREE.CanvasTexture(colC); map.colorSpace = THREE.SRGBColorSpace;
+  const normalMap = heightToNormalCanvas(hgtC, 2.5);
+  map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(6, 1); normalMap.repeat.set(6, 1);
   return { map, normalMap };
 }

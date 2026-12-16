@@ -92,7 +92,9 @@ function loadSingleGLB(baseUrl, file) {
             c.receiveShadow = true;
             c.frustumCulled = false;
             if (c.material) {
-              c.material.envMapIntensity = 0.65;
+              c.material.envMapIntensity = 0.36;
+              if (c.material.roughness !== undefined) c.material.roughness = Math.max(0.66, c.material.roughness);
+              if (c.material.color) c.material.color.multiplyScalar(0.92);
               optimizeMaterialVRAM(c.material);
             }
           }

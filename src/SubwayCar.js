@@ -5,6 +5,7 @@ import {
   makeMoquetteFabricPBR,
   makeBrushedMetalPBR,
   makeTreadPlatePBR,
+  makePerforatedGrillePBR,
 } from './CabinTextures.js';
 import { clonePropGLB } from './AssetLoader.js';
 
@@ -60,16 +61,20 @@ export class SubwayCar {
     this.propsBuilt = false;
 
     this.hairlineMetal = new THREE.MeshStandardMaterial({
-      ...makeBrushedMetalPBR('#889098', false),
-      metalness: 0.82,
-      roughness: 0.28,
+      ...makeBrushedMetalPBR('#9aa2aa', false),
+      metalness: 0.88,
+      roughness: 0.24,
+      envMapIntensity: 1.35,
     });
     this.wallPanelMat = new THREE.MeshStandardMaterial({
-      ...makeBrushedMetalPBR('#bfc5cc', true),
-      metalness: 0.18,
-      roughness: 0.58,
+      ...makeBrushedMetalPBR('#D5D7D4', true),
+      metalness: 0.12,
+      roughness: 0.65,
+      envMapIntensity: 0.55,
+      fog: false,
     });
-    this.rubberGasketMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.86, metalness: 0.05 });
+    this.hairlineMetal.fog = false;
+    this.rubberGasketMat = new THREE.MeshStandardMaterial({ color: 0x1C1E21, roughness: 0.88, metalness: 0.04, fog: false });
 
     this._buildUrbanInterior();
     this._buildDoorsAndSafetyBoxes();
@@ -84,11 +89,13 @@ export class SubwayCar {
       map: floorPBR.map,
       roughnessMap: floorPBR.roughnessMap,
       aoMap: floorPBR.aoMap,
-      aoMapIntensity: 0.85,
+      aoMapIntensity: 0.95,
       normalMap: floorPBR.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.65,
-      metalness: 0.12,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.48,
+      metalness: 0.14,
+      envMapIntensity: 0.85,
+      fog: false,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.position.set(0, -0.12, 0);
@@ -125,8 +132,9 @@ export class SubwayCar {
       louver.position.set(lx, this.wallHeight - 0.19, backZ + 0.62);
       const lampCover = new THREE.Mesh(
         new THREE.BoxGeometry(1.65, 0.06, 0.18),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xfff4e0, emissiveIntensity: 1.1, roughness: 0.2 })
+        new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff5e4, emissiveIntensity: 1.55, roughness: 0.18 })
       );
+      lampCover.layers.enable(1); // Selective Bloom Layer 1!
       lampCover.position.set(lx, this.wallHeight - 0.19, backZ + 0.32);
       this.group.add(louver, lampCover);
     }
@@ -147,7 +155,11 @@ export class SubwayCar {
 
     const adFrame = new THREE.Mesh(new THREE.BoxGeometry(8.35, 0.54, 0.09), this.hairlineMetal);
     adFrame.position.set(0, this.wallHeight - 0.45, backZ + 0.15);
-    const banner = new THREE.Mesh(new THREE.PlaneGeometry(8.18, 0.44), new THREE.MeshBasicMaterial({ map: makeHeaderBannerTexture() }));
+    const bannerTex = makeHeaderBannerTexture();
+    const banner = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.18, 0.44),
+      new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.55, metalness: 0.02, fog: false })
+    );
     banner.position.set(0, this.wallHeight - 0.45, backZ + 0.205);
     this.group.add(lowerBack, baseboard, upperBack, hvacCove, rackGroup, adFrame, banner);
 
@@ -213,7 +225,7 @@ export class SubwayCar {
       this.group.add(pair);
       this.doors.push({ leftLeaf, rightLeaf });
 
-      // Emergency Door Release Cock Box & Fire Extinguisher Cabinet beside doors!
+      // Emergency Door Release Cock Box, Fire Extinguisher Cabinet & Backlit Overhead Line-2 Route Map / LED Display above doors!
       const sideX = pos.x + (pos.x < 0 ? 0.92 : -0.92);
       const cockBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.06), redSafetyMat);
       cockBox.position.set(sideX, 1.58, -this.carDepth / 2 + 0.14);
@@ -221,7 +233,16 @@ export class SubwayCar {
       extBox.position.set(pos.x + (pos.x < 0 ? -0.96 : 0.96), 0.42, -this.carDepth / 2 + 0.18);
       const extWin = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.3), redSafetyMat);
       extWin.position.set(extBox.position.x, 0.44, extBox.position.z + 0.085);
-      this.group.add(cockBox, extBox, extWin);
+
+      const overMapBezel = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.32, 0.07), this.hairlineMetal);
+      overMapBezel.position.set(pos.x, 2.66, -this.carDepth / 2 + 0.15);
+      const overMapPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.44, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xf4f7f5, emissive: 0xdff7ea, emissiveIntensity: 0.95, roughness: 0.35 })
+      );
+      overMapPanel.layers.enable(1); // Subtle backlit route-map glow!
+      overMapPanel.position.set(pos.x, 2.66, -this.carDepth / 2 + 0.19);
+      this.group.add(cockBox, extBox, extWin, overMapBezel, overMapPanel);
     });
   }
 
@@ -229,15 +250,34 @@ export class SubwayCar {
     if (this.propsBuilt) return;
     this.propsBuilt = true;
 
-    // Fabric Moquette PBR Materials (Deep Metro Navy #1F3A52 & Deep Burgundy #6E2636!)
-    const navyPBR = makeMoquetteFabricPBR('#1F3A52');
-    const burgPBR = makeMoquetteFabricPBR('#6E2636');
-    this.navyMoquette = new THREE.MeshStandardMaterial({ ...navyPBR, roughness: 0.82, metalness: 0.02, normalScale: new THREE.Vector2(0.7, 0.7) });
-    this.burgMoquette = new THREE.MeshStandardMaterial({ ...burgPBR, roughness: 0.82, metalness: 0.02, normalScale: new THREE.Vector2(0.7, 0.7) });
-    this.blockedSeatMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.85 });
+    // Fabric Moquette PBR Materials (Metro Deep Navy #223B54 & Deep Burgundy/Plum #692536, roughness 0.88!)
+    const navyPBR = makeMoquetteFabricPBR('#223B54');
+    const burgPBR = makeMoquetteFabricPBR('#692536');
+    this.navyMoquette = new THREE.MeshStandardMaterial({ ...navyPBR, roughness: 0.88, metalness: 0.02, normalScale: new THREE.Vector2(0.85, 0.85) });
+    this.burgMoquette = new THREE.MeshStandardMaterial({ ...burgPBR, roughness: 0.88, metalness: 0.02, normalScale: new THREE.Vector2(0.85, 0.85) });
+    this.blockedSeatMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.88 });
 
-    const heaterMeshMat = new THREE.MeshStandardMaterial({ color: 0x16191d, metalness: 0.6, roughness: 0.5 });
-    const glassPartMat = new THREE.MeshPhysicalMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.34, roughness: 0.12, metalness: 0.1 });
+    const grillePBR = makePerforatedGrillePBR();
+    const heaterMeshMat = new THREE.MeshStandardMaterial({
+      map: grillePBR.map,
+      normalMap: grillePBR.normalMap,
+      color: 0x383d42,
+      metalness: 0.65,
+      roughness: 0.45,
+    });
+    // Translucent Emerald-Tinted Tempered Glass Windscreen Partition (matching reference, zero extra transmission RTT pass for 60fps!)
+    const glassPartMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8fd4c1,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.08,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      reflectivity: 0.9,
+      envMapIntensity: 1.45,
+    });
+    const benchContactAOMat = new THREE.MeshBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.46, depthWrite: false });
     const ringGeo = new THREE.RingGeometry(0.24, 0.32, 26);
     const tY = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.5 });
     const tR = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 });
@@ -247,22 +287,31 @@ export class SubwayCar {
       const startX = -((count - 1) * spacing) / 2;
       const rowSlots = [];
 
-      // Continuous under-seat black perforated heater grille mesh!
-      const heaterGrille = new THREE.Mesh(new THREE.BoxGeometry(count * spacing - 0.1, 0.18, 0.38), heaterMeshMat);
-      heaterGrille.position.set(0, 0.105, rowZ);
-      this.group.add(heaterGrille);
+      // Continuous under-seat perforated metallic heater grille + deep floor contact AO shadow strip!
+      const heaterGrille = new THREE.Mesh(new THREE.BoxGeometry(count * spacing - 0.08, 0.21, 0.42), heaterMeshMat);
+      heaterGrille.position.set(0, 0.11, rowZ);
+      heaterGrille.castShadow = heaterGrille.receiveShadow = true;
+      const benchAO = new THREE.Mesh(new THREE.PlaneGeometry(count * spacing + 0.25, 0.72), benchContactAOMat);
+      benchAO.rotation.x = -Math.PI / 2;
+      benchAO.position.set(0, 0.004, rowZ + Math.cos(yaw) * 0.12);
+      this.group.add(heaterGrille, benchAO);
 
-      // Tempered Glass + Stainless Windscreen Partitions at both ends of bench!
+      // Emerald Tempered Glass + Brushed Stainless Frame Windscreen Partitions at both ends of bench!
       [-1, 1].forEach((endDir) => {
         const px = endDir * ((count * spacing) / 2 + 0.04);
         const partGroup = new THREE.Group();
         partGroup.position.set(px, 0, rowZ);
         partGroup.rotation.y = yaw;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 2.28, 12), this.hairlineMetal);
-        post.position.set(0, 1.14, 0.24);
-        const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.92, 0.54), glassPartMat);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 2.32, 14), this.hairlineMetal);
+        post.position.set(0, 1.16, 0.26);
+        post.castShadow = true;
+        const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.94, 0.54), glassPartMat);
         glassPane.position.set(0, 0.96, 0.0);
-        partGroup.add(post, glassPane);
+        const clampTop = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.1), this.hairlineMetal);
+        clampTop.position.set(0, 1.32, 0.21);
+        const clampBot = clampTop.clone();
+        clampBot.position.set(0, 0.58, 0.21);
+        partGroup.add(post, glassPane, clampTop, clampBot);
         this.group.add(partGroup);
       });
 
@@ -280,13 +329,15 @@ export class SubwayCar {
         benchGLB.traverse((c) => {
           if (c.isMesh && c.name !== 'Pedestal') {
             c.material = targetMat;
+            c.castShadow = c.receiveShadow = true;
             seatMeshes.push(c);
           } else if (c.isMesh) {
             c.material = this.hairlineMetal;
+            c.castShadow = c.receiveShadow = true;
           }
         });
 
-        const highlight = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: isPriority ? 0xd99b26 : 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.65 }));
+        const highlight = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: isPriority ? 0xd99b26 : 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.28 }));
         highlight.rotation.x = -Math.PI / 2; highlight.position.set(0, 0.016, 0.64);
 
         const [barricade, c1, c2] = [new THREE.Group(), new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.04), tY), new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.04), tR)];
@@ -311,26 +362,52 @@ export class SubwayCar {
 
     const barY = 2.28;
     [-0.58, 0.58].forEach((bz) => {
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 11.2, 12), this.hairlineMetal);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 11.4, 14), this.hairlineMetal);
       bar.rotation.z = Math.PI / 2; bar.position.set(0, barY, bz);
+      bar.castShadow = true;
       this.group.add(bar);
     });
-    [-3.5, 0, 3.5].forEach((px) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, barY + 0.5, 16), this.hairlineMetal);
-      pole.position.set(px, barY / 2, 0);
+    [-3.5, -0.55, 3.5].forEach((px, idx) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, barY + 0.65, 18), this.hairlineMetal);
+      pole.position.set(px, (barY + 0.65) / 2, idx === 1 ? 0.12 : 0);
+      pole.castShadow = true;
       this.group.add(pole);
     });
-    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.7 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.45 });
-    for (let i = -4; i <= 4; i++) {
-      const strap = clonePropGLB('hand_strap.glb');
-      strap.traverse((c) => {
-        if (c.isMesh) c.material = c.name === 'Belt' ? leatherMat : gripMat;
-      });
-      strap.position.set(i * 0.96, barY, -0.58);
-      this.group.add(strap);
-      this.handStraps.push(strap);
-    }
+    // Desaturated Orange-Amber Triangular Hand Straps (#D97828) on BOTH front & back overhead bars (authentic rounded-triangle transit grip!)
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x262629, roughness: 0.72 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0xD97828, roughness: 0.42, metalness: 0.06 });
+    const triShape = new THREE.Shape();
+    triShape.moveTo(0, 0.065);
+    triShape.quadraticCurveTo(0.068, -0.045, 0.048, -0.065);
+    triShape.lineTo(-0.048, -0.065);
+    triShape.quadraticCurveTo(-0.068, -0.045, 0, 0.065);
+    const holePath = new THREE.Path();
+    holePath.moveTo(0, 0.036);
+    holePath.quadraticCurveTo(0.042, -0.032, 0.028, -0.045);
+    holePath.lineTo(-0.028, -0.045);
+    holePath.quadraticCurveTo(-0.042, -0.032, 0, 0.036);
+    triShape.holes.push(holePath);
+    const triGripGeo = new THREE.ExtrudeGeometry(triShape, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 3 });
+    triGripGeo.center();
+    const beltGeo = new THREE.BoxGeometry(0.022, 0.14, 0.012);
+    const clampGeo = new THREE.CylinderGeometry(0.031, 0.031, 0.034, 12);
+
+    [-0.58, 0.58].forEach((bz, rowIdx) => {
+      for (let i = -4; i <= 4; i++) {
+        const strap = new THREE.Group();
+        const clamp = new THREE.Mesh(clampGeo, leatherMat);
+        clamp.rotation.z = Math.PI / 2;
+        const belt = new THREE.Mesh(beltGeo, leatherMat);
+        belt.position.y = -0.075;
+        const triGrip = new THREE.Mesh(triGripGeo, gripMat);
+        triGrip.position.y = -0.185;
+        belt.castShadow = triGrip.castShadow = true;
+        strap.add(clamp, belt, triGrip);
+        strap.position.set(i * 1.05 + (rowIdx === 1 ? 0.22 : 0), barY, bz);
+        this.group.add(strap);
+        this.handStraps.push(strap);
+      }
+    });
   }
 
   configureSeatDensity(activeCount = 16) {
@@ -374,7 +451,7 @@ export class SubwayCar {
     for (const d of this.doors) { d.leftLeaf.position.x = -slide; d.rightLeaf.position.x = slide; }
     const angle = Math.sin(this.swayTime * 4.5) * 0.06 * (this.trainSpeed / 18) - THREE.MathUtils.clamp(impulseX * 0.08, -0.65, 0.65);
     for (const strap of this.handStraps) strap.rotation.z = THREE.MathUtils.lerp(strap.rotation.z, angle, dt * 10);
-    const pulse = 0.38 + Math.sin(this.swayTime * 6) * 0.22;
+    const pulse = 0.15 + Math.sin(this.swayTime * 5) * 0.1;
     for (const slot of this.seatSlots) {
       if (!slot.highlightMesh) continue;
       slot.highlightMesh.visible = slot.available;

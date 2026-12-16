@@ -2,6 +2,23 @@ import * as THREE from 'three';
 import { TRAIT_TYPES, BALANCE } from './Config.js';
 import { createCharacterVisual, instantiatePedByMeta } from './AssetLoader.js';
 
+function makeContactShadowTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  g.addColorStop(0, 'rgba(6, 9, 14, 0.72)');
+  g.addColorStop(0.45, 'rgba(10, 14, 20, 0.36)');
+  g.addColorStop(1, 'rgba(10, 14, 20, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const _sharedContactShadowMat = new THREE.MeshBasicMaterial({
+  map: makeContactShadowTexture(),
+  transparent: true,
+  depthWrite: false,
+});
+
 function makeFloorMeDecal() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64;
   const ctx = c.getContext('2d');
@@ -98,9 +115,9 @@ export class Passenger {
   _buildOverlays() {
     this.phoneGroup = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.135, 0.011), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 }));
-    const screen = new THREE.Mesh(
+      const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(0.064, 0.116),
-      new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 1.85 })
+      new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x7dd3fc, emissiveIntensity: 1.05 })
     );
     screen.position.set(0, 0.002, 0.0065);
     body.rotation.set(-0.78, 0.08, 0.05);
@@ -111,6 +128,13 @@ export class Passenger {
 
     this.effectGroup = new THREE.Group();
     this.mesh.add(this.effectGroup);
+
+    // Rich grounding contact shadow AO disc under every commuter's shoes so nobody ever floats!
+    this.contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.62), _sharedContactShadowMat);
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.y = 0.008;
+    this.effectGroup.add(this.contactShadow);
+
     if (this.isPlayer) {
       const innerRing = new THREE.Mesh(
         new THREE.RingGeometry(0.32, 0.36, 32),

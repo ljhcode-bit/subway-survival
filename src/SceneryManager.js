@@ -46,10 +46,24 @@ export class SceneryManager {
       CITY_NIGHT: makePanoramaBackdrop(SCENERY_ZONES.CITY_NIGHT),
     };
 
-    this.farMat = new THREE.MeshBasicMaterial({ map: this.textures.TUNNEL });
+    this.farMat = new THREE.MeshBasicMaterial({
+      map: this.textures.TUNNEL,
+      color: 0xffffff,
+    });
     this.farPlane = new THREE.Mesh(new THREE.PlaneGeometry(24, 4.6), this.farMat);
     this.farPlane.position.set(0, 1.82, -5.8);
-    this.group.add(this.farPlane);
+    this.farPlane.layers.enable(1); // Window golden-hour sunlight & neon lights selectively bloom through glass frames!
+
+    // Exterior Atmospheric Fog Veil Plane at Z = -4.25
+    this.atmoVeilMat = new THREE.MeshBasicMaterial({
+      color: 0xd4c2ae,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+    });
+    this.atmoVeilPlane = new THREE.Mesh(new THREE.PlaneGeometry(24, 4.4), this.atmoVeilMat);
+    this.atmoVeilPlane.position.set(0, 1.82, -4.25);
+    this.group.add(this.farPlane, this.atmoVeilPlane);
 
     this._initMaterials();
     this._initStreamingChunks();
@@ -58,20 +72,22 @@ export class SceneryManager {
     this.targetDir = new THREE.Color();
     this.targetPt = new THREE.Color();
     this.targetBg = new THREE.Color();
-    this.targetDirPos = new THREE.Vector3(-4, 6.2, -9.5);
-    this.setZone(SCENERY_ZONES.TUNNEL, true);
+    this.targetFog = new THREE.Color(0xcab9a7);
+    this.targetFogDensity = 0.014;
+    this.targetDirPos = new THREE.Vector3(-4.2, 4.4, -9.8);
+    this.setZone(SCENERY_ZONES.HAN_RIVER, true);
   }
 
   _initMaterials() {
-    this.mConcrete = new THREE.MeshStandardMaterial({ color: 0x2c323b, roughness: 0.92 });
-    this.mDarkVoid = new THREE.MeshBasicMaterial({ color: 0x040608 });
-    this.mSteelH = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.72, roughness: 0.36 });
-    this.mRustTruss = new THREE.MeshStandardMaterial({ color: 0x9e3b24, metalness: 0.58, roughness: 0.42 });
-    this.mCable = new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.6 });
-    this.mTree = new THREE.MeshStandardMaterial({ color: 0x233824, roughness: 0.85 });
-    this.mRedSig = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    this.mGrnSig = new THREE.MeshBasicMaterial({ color: 0x10b981 });
-    this.mWarmLamp = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+    this.mConcrete = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.94 });
+    this.mDarkVoid = new THREE.MeshBasicMaterial({ color: 0x020305 });
+    this.mSteelH = new THREE.MeshStandardMaterial({ color: 0x3b4452, metalness: 0.72, roughness: 0.36 });
+    this.mRustTruss = new THREE.MeshStandardMaterial({ color: 0x8f5b4a, metalness: 0.52, roughness: 0.46 });
+    this.mCable = new THREE.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.6 });
+    this.mTree = new THREE.MeshStandardMaterial({ color: 0x4b6346, roughness: 0.85 });
+    this.mRedSig = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xfb923c, emissiveIntensity: 2.2 });
+    this.mGrnSig = new THREE.MeshStandardMaterial({ color: 0x14b8a6, emissive: 0x2dd4bf, emissiveIntensity: 2.1 });
+    this.mWarmLamp = new THREE.MeshStandardMaterial({ color: 0xffedd5, emissive: 0xfdba74, emissiveIntensity: 2.0 });
 
     const ec = document.createElement('canvas'); ec.width = 128; ec.height = 48;
     const ectx = ec.getContext('2d');
@@ -274,7 +290,12 @@ export class SceneryManager {
     const changed = this.currentZone !== zone;
     this.currentZone = zone;
     this.farMat.map = this.textures[zone];
+    this.farMat.color.setScalar(zone === SCENERY_ZONES.HAN_RIVER ? 1.18 : zone === SCENERY_ZONES.CITY_NIGHT ? 1.05 : 0.92);
     this.farMat.needsUpdate = true;
+    if (this.atmoVeilMat) {
+      this.atmoVeilMat.color.setHex(zone === SCENERY_ZONES.HAN_RIVER ? 0xd8c4ae : zone === SCENERY_ZONES.CITY_NIGHT ? 0x182234 : 0x05070b);
+      this.atmoVeilMat.opacity = zone === SCENERY_ZONES.HAN_RIVER ? 0.14 : zone === SCENERY_ZONES.CITY_NIGHT ? 0.14 : 0.24;
+    }
 
     if (changed || instant) {
       this.shuffleBag = [];
@@ -294,6 +315,8 @@ export class SceneryManager {
     this.targetDir.setHex(cfg.dirColor);
     this.targetPt.setHex(cfg.interiorPt);
     this.targetBg.setHex(cfg.bg);
+    this.targetFog.setHex(cfg.fogColor ?? cfg.bg);
+    this.targetFogDensity = cfg.fogDensity ?? 0.015;
     this.targetAmbInt = cfg.ambientInt;
     this.targetDirInt = cfg.dirInt;
     this.targetPtInt = cfg.interiorInt;

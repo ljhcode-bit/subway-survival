@@ -1,6 +1,11 @@
 import './style.css';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { PHASES } from './Config.js';
 import { SubwayCar } from './SubwayCar.js';
 import { PlatformStation } from './PlatformStation.js';
@@ -13,20 +18,19 @@ import { preloadCharacterModels } from './AssetLoader.js';
 const canvas = document.getElementById('subway-canvas');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x161922);
+scene.background = new THREE.Color(0x0c0f14);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-// GTA Cinematic High-Contrast Mood Lighting (ACESFilmicToneMapping + Directional Window KeyLight + Ceiling Falloff)
+// Nano-Banana Reference Cinematic Filmic ToneMapping + RoomEnvironment Metallic/Glass Reflection!
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.96;
+renderer.toneMappingExposure = 1.05;
 
-// Studio Softbox PBR Environment Reflection (RoomEnvironment + PMREMGenerator) for metallic poles & glossy vinyl clay!
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
-scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.035).texture;
 pmremGenerator.dispose();
 
 // Surgery 1: Ultra Close-Up 2.8x Interior Follow Camera (FOV 31)!
@@ -39,34 +43,81 @@ const curLookAt = new THREE.Vector3(0, 0.85, -0.65);
 camera.position.copy(curCamPos);
 camera.lookAt(curLookAt);
 
-const ambientLight = new THREE.AmbientLight(0xffd8b5, 0.48);
+const ambientLight = new THREE.AmbientLight(0xd8c8b6, 0.24);
 scene.add(ambientLight);
 
-const hemiLight = new THREE.HemisphereLight(0xfffaf0, 0x1e293b, 0.35);
+const hemiLight = new THREE.HemisphereLight(0xfff5e8, 0x11161e, 0.20);
 hemiLight.position.set(0, 10, 0);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xff8c42, 1.55);
-dirLight.position.set(-4, 6.2, -9.5);
+// Golden-Hour Window Directional Sunlight casting rich diagonal window-pillar & passenger shadows across floor & opposite moquette seats!
+const dirLight = new THREE.DirectionalLight(0xffbe7d, 1.85);
+dirLight.position.set(-3.8, 3.6, -9.6);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
-dirLight.shadow.camera.left = -7.5;
-dirLight.shadow.camera.right = 7.5;
-dirLight.shadow.camera.top = 5.5;
-dirLight.shadow.camera.bottom = -5.5;
-dirLight.shadow.bias = -0.0005;
+dirLight.shadow.camera.near = 1.0;
+dirLight.shadow.camera.far = 22.0;
+dirLight.shadow.camera.left = -7.2;
+dirLight.shadow.camera.right = 7.2;
+dirLight.shadow.camera.top = 4.6;
+dirLight.shadow.camera.bottom = -4.6;
+dirLight.shadow.bias = -0.00035;
+dirLight.shadow.normalBias = 0.018;
+dirLight.shadow.radius = 2.0;
 scene.add(dirLight);
 
-const frontFill = new THREE.DirectionalLight(0xfff5eb, 0.45);
-frontFill.position.set(-2, 4.5, 7.5);
+const frontFill = new THREE.DirectionalLight(0xf3ede4, 0.14);
+frontFill.position.set(-1.5, 3.8, 7.5);
 scene.add(frontFill);
 
-const interiorPts = [-3.2, 0, 3.2].map((lx) => {
-  const pt = new THREE.PointLight(0xfff1dc, 0.85, 11);
-  pt.position.set(lx, 2.55, 0.1);
+const interiorPts = [-3.4, 0, 3.4].map((lx) => {
+  const pt = new THREE.PointLight(0xfff2dc, 0.30, 8.5, 1.8);
+  pt.position.set(lx, 2.65, 0.05);
   scene.add(pt);
   return pt;
 });
+
+// True Selective Bloom Pipeline (Official Three.js Selective UnrealBloomPass Pattern):
+// Only objects tagged with Layer 1 (BLOOM_LAYER = 1: window golden-hour horizon, ceiling LED tubes, backlit signs) bloom,
+// while characters, faces, seats & dark suits stay 100% razor-sharp with rich ACES Filmic contrast (ZERO whitewash)!
+const BLOOM_LAYER = 1;
+const bloomLayer = new THREE.Layers();
+bloomLayer.set(BLOOM_LAYER);
+const darkMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+const transparentSkipMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+const savedMaterials = new Map();
+
+const bloomComposer = new EffectComposer(renderer);
+bloomComposer.renderToScreen = false;
+bloomComposer.setPixelRatio(1);
+bloomComposer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(Math.floor(window.innerWidth * 0.4), Math.floor(window.innerHeight * 0.4)),
+  0.35, // strength
+  0.65, // radius
+  0.85  // threshold
+);
+bloomComposer.addPass(bloomPass);
+
+const mixPass = new ShaderPass(
+  new THREE.ShaderMaterial({
+    uniforms: {
+      baseTexture: { value: null },
+      bloomTexture: { value: bloomComposer.renderTarget2.texture },
+    },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; varying vec2 vUv;
+      void main() { gl_FragColor = texture2D(baseTexture, vUv) + vec4(texture2D(bloomTexture, vUv).rgb, 0.0); }`,
+  }),
+  'baseTexture'
+);
+mixPass.needsSwap = true;
+
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(mixPass);
+composer.addPass(new OutputPass());
 
 const subwayCar = new SubwayCar(scene);
 const platformStation = new PlatformStation(scene);
@@ -97,10 +148,15 @@ preloadCharacterModels(
 
 let aspectScale = 1.0;
 function updateCameraFraming() {
-  const aspect = window.innerWidth / window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const aspect = w / h;
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
+  bloomComposer.setSize(Math.floor(w * 0.5), Math.floor(h * 0.5));
+  composer.setSize(w, h);
+  bloomPass.resolution.set(Math.floor(w * 0.4), Math.floor(h * 0.4));
   aspectScale = aspect < 1.35 ? 1.12 : 1.0;
 }
 window.addEventListener('resize', updateCameraFraming);
@@ -155,7 +211,26 @@ function animate() {
   camera.position.set(curCamPos.x + jX, curCamPos.y + jY, curCamPos.z);
   camera.lookAt(curLookAt);
 
-  renderer.render(scene, camera);
+  // 1) Selective Bloom Pass (transparent windows let outdoor horizon bloom shine right through; opaque interior meshes act as silhouette occluders!)
+  const prevBg = scene.background;
+  scene.background = null;
+  scene.traverseVisible((obj) => {
+    if (obj.isMesh && bloomLayer.test(obj.layers) === false) {
+      savedMaterials.set(obj, obj.material);
+      obj.material = obj.material?.transparent ? transparentSkipMat : darkMat;
+    }
+  });
+  bloomComposer.render();
+  scene.traverseVisible((obj) => {
+    if (savedMaterials.has(obj)) {
+      obj.material = savedMaterials.get(obj);
+    }
+  });
+  savedMaterials.clear();
+  scene.background = prevBg;
+
+  // 2) Full Scene + Selective Bloom Additive Composite + ACES Filmic OutputPass
+  composer.render();
 }
 
 animate();
